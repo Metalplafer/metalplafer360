@@ -1,7 +1,10 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Archive, ArchiveRestore, Check, Inbox, Pencil, Plus, Search, X } from 'lucide-react';
+import {
+  Archive, ArchiveRestore, Check, Inbox, Paperclip, Pencil, Plus, Search, X,
+} from 'lucide-react';
 import { useAsync } from '@/hooks/useAsync';
+import { useFiltros } from '@/hooks/useFiltros';
 import { useDebounce } from '@/hooks/useDebounce';
 import { useDialogs } from '@/components/ui/Dialogs';
 import { Modal } from '@/components/ui/Modal';
@@ -18,6 +21,7 @@ import { listProjects } from '@/services/projects';
 import { listSuppliers } from '@/services/suppliers';
 import { suggestSuppliers } from '@/services/materials';
 import { MaterialNeedButton } from '@/components/shared/MaterialNeedButton';
+import { DocumentsPanel } from '@/components/shared/DocumentsPanel';
 import { REQUEST_STATUS_LABEL, REQUEST_STATUS_TONE } from '@/config/constants';
 import { fmtDate, fmtDateTime, fmtNumber, todayMadrid } from '@/lib/format';
 import type { Material, MaterialRequest } from '@/types/db';
@@ -33,9 +37,14 @@ export default function MaterialsList() {
   const { toast, confirm } = useDialogs();
   const today = todayMadrid();
 
-  const [tab, setTab] = useState<Tab>('pendiente');
-  const [search, setSearch] = useState('');
-  const [archived, setArchived] = useState(false);
+  // PACK 4 · MEJORA 2 · la pestaña y los filtros viven en la
+  // dirección: volver de un proyecto ya no devuelve a «Pendiente».
+  const { f, set } = useFiltros({
+    pestana: 'pendiente', buscar: '', archivados: '', proveedor: '',
+  });
+  const tab = f.pestana as Tab;
+  const search = f.buscar;
+  const archived = f.archivados === 'si';
   /**
    * EL FILTRO DE PROVEEDOR.
    *
@@ -45,7 +54,7 @@ export default function MaterialsList() {
    * ofrecen los dos y se filtra por el que se elija, así que no se
    * esconde ningún material mientras no se hayan vinculado todos.
    */
-  const [supplierFilter, setSupplierFilter] = useState('');
+  const supplierFilter = f.proveedor;
   const [reloadKey, setReloadKey] = useState(0);
 
   const [editing, setEditing] = useState<Material | null>(null);
@@ -54,6 +63,8 @@ export default function MaterialsList() {
   const [accepting, setAccepting] = useState<MaterialRequest | null>(null);
   const [discarding, setDiscarding] = useState<MaterialRequest | null>(null);
   const [note, setNote] = useState('');
+  /** PACK 4 · MEJORA 1 · Qué petición tiene los archivos desplegados. */
+  const [verAdjuntos, setVerAdjuntos] = useState<string | null>(null);
 
   const debounced = useDebounce(search, 300);
   const projects = useAsync(() => listProjects({ phase: 'activos', pageSize: 200 }), []);
@@ -201,7 +212,7 @@ export default function MaterialsList() {
       <section className="panel">
         <Tabs
           value={tab}
-          onChange={(k) => setTab(k)}
+          onChange={(k) => set({ pestana: k })}
           tabs={[
             { key: 'pendiente' as const, label: 'Pendiente' },
             { key: 'retrasado' as const, label: 'Retrasado' },
@@ -247,14 +258,40 @@ export default function MaterialsList() {
                       </div>
                       {r.review_note && <div className="faint">Motivo: {r.review_note}</div>}
 
-                      {r.status === 'pendiente' && (
-                        <div className="row" style={{ marginTop: 10 }}>
-                          <button className="btn btn-sm btn-primary" onClick={() => setAccepting(r)}>
-                            <Check />Anotar como material
-                          </button>
-                          <button className="btn btn-sm" onClick={() => { setDiscarding(r); setNote(''); }}>
-                            <X />Descartar
-                          </button>
+                      <div className="row" style={{ marginTop: 10 }}>
+                        {r.status === 'pendiente' && (
+                          <>
+                            <button className="btn btn-sm btn-primary" onClick={() => setAccepting(r)}>
+                              <Check />Anotar como material
+                            </button>
+                            <button className="btn btn-sm" onClick={() => { setDiscarding(r); setNote(''); }}>
+                              <X />Descartar
+                            </button>
+                          </>
+                        )}
+                        {/*
+                          PACK 4 · MEJORA 1 · Los adjuntos se enseñan
+                          PLEGADOS y solo de la petición que se abra. Un
+                          panel de documentos por fila cargaría tantas
+                          consultas como avisos haya, y esta lista las
+                          enseña todas a la vez.
+
+                          Se ofrece también en las ya revisadas: la foto
+                          del albarán se busca semanas después, cuando
+                          llega el material y no cuadra.
+                        */}
+                        <button className="btn btn-sm btn-ghost"
+                                aria-expanded={verAdjuntos === r.id}
+                                onClick={() => setVerAdjuntos(verAdjuntos === r.id ? null : r.id)}>
+                          <Paperclip />
+                          {verAdjuntos === r.id ? 'Ocultar archivos' : 'Archivos'}
+                        </button>
+                      </div>
+
+                      {verAdjuntos === r.id && (
+                        <div style={{ marginTop: 10 }}>
+                          <DocumentsPanel owner={{ materialRequestId: r.id }}
+                                          title="Archivos de la petición" />
                         </div>
                       )}
                     </li>
@@ -270,14 +307,14 @@ export default function MaterialsList() {
                 <label htmlFor="mat-search" className="sr-only">Buscar material</label>
                 <input id="mat-search" className="input" style={{ paddingLeft: 36 }}
                        placeholder="Buscar por material, proveedor o comentario"
-                       value={search} onChange={(e) => setSearch(e.target.value)} />
+                       value={search} onChange={(e) => set({ buscar: e.target.value })} />
               </div>
               <label htmlFor="mat-supplier-filter" className="sr-only">
                 Filtrar por proveedor
               </label>
               <select id="mat-supplier-filter" className="select" style={{ maxWidth: 260 }}
                       value={supplierFilter}
-                      onChange={(e) => setSupplierFilter(e.target.value)}>
+                      onChange={(e) => set({ proveedor: e.target.value })}>
                 <option value="">Todos los proveedores</option>
                 {(suppliers.data ?? []).length > 0 && (
                   <optgroup label="Proveedores">
@@ -296,7 +333,8 @@ export default function MaterialsList() {
                   </optgroup>
                 )}
               </select>
-              <button className="chip" aria-pressed={archived} onClick={() => setArchived((v) => !v)}>
+              <button className="chip" aria-pressed={archived}
+                      onClick={() => set({ archivados: archived ? '' : 'si' })}>
                 Archivados
               </button>
             </div>

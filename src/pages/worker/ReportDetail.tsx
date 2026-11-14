@@ -18,6 +18,7 @@ import {
   saveReportWorkers, workerProject,
 } from '@/services/partes';
 import { submitRequestFromReport } from '@/services/materials';
+import { AdjuntosPeticionModal } from '@/components/shared/AdjuntosPeticionModal';
 import { listDocuments, signedUrls, trashDocument, uploadDocument } from '@/services/documents';
 import {
   ORDER_TYPE_LABEL, REPORT_OPEN_STATUSES, REPORT_STATUS_LABEL, REPORT_STATUS_TONE,
@@ -80,6 +81,8 @@ export default function WorkerReportDetail() {
   const [signing, setSigning] = useState(false);
   const [askingMaterial, setAskingMaterial] = useState(false);
   const [materialText, setMaterialText] = useState('');
+  // PACK 4 · MEJORA 1 · La petición recién enviada, para adjuntarle algo.
+  const [adjuntandoPeticion, setAdjuntandoPeticion] = useState<string | null>(null);
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
   const [viendo, setViendo] = useState<number | null>(null);
   const cameraInput = useRef<HTMLInputElement>(null);
@@ -275,15 +278,26 @@ export default function WorkerReportDetail() {
   }
 
   /** Falta material: entra como aviso y lo revisa administración. */
-  async function sendMaterial() {
+  async function sendMaterial(conAdjuntos = false) {
     if (!r) return;
     setBusy(true);
     try {
-      await submitRequestFromReport(r.id, materialText);
+      /*
+        PACK 4 · MEJORA 1 · Esto ya no falla cuando el parte no tiene
+        proyecto. Antes devolvía «este parte todavía no tiene proyecto»
+        y había que salirse del parte y pedirlo desde otro sitio; la
+        regla se levantó en el archivo 73 y la petición entra igual, sin
+        proyecto, y administración decide al revisarla.
+      */
+      const peticion = await submitRequestFromReport(r.id, materialText);
       toast.success('Aviso enviado a administración');
       setAskingMaterial(false);
       setMaterialText('');
       await report.reload();
+      // PACK 4 · MEJORA 1 · El panel de adjuntos solo se abre si se ha
+      // pedido con el botón «Mandar y adjuntar»: quien solo quería
+      // avisar ya ha terminado y vuelve a su parte.
+      if (conAdjuntos && peticion?.id) setAdjuntandoPeticion(peticion.id);
     } catch (e) { toast.error(e); } finally { setBusy(false); }
   }
 
@@ -719,10 +733,21 @@ export default function WorkerReportDetail() {
           </div>
           <div className="row" style={{ justifyContent: 'flex-end', gap: 10 }}>
             <button className="btn" onClick={() => setAskingMaterial(false)}>Cancelar</button>
+            <button className="btn" disabled={busy || !materialText.trim()}
+                    onClick={() => sendMaterial(true)}>Mandar y adjuntar</button>
             <button className="btn btn-primary" disabled={busy || !materialText.trim()}
-                    onClick={sendMaterial}>Enviar aviso</button>
+                    onClick={() => sendMaterial(false)}>Enviar aviso</button>
           </div>
+          <p className="hint" style={{ marginBottom: 0 }}>
+            No hace falta que el parte tenga proyecto todavía. Si una foto lo explica
+            mejor, usa «Mandar y adjuntar»: se manda igual y después te deja añadirla.
+          </p>
         </Modal>
+      )}
+
+      {adjuntandoPeticion && (
+        <AdjuntosPeticionModal requestId={adjuntandoPeticion}
+                               onClose={() => setAdjuntandoPeticion(null)} />
       )}
     </>
   );

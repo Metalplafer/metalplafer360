@@ -1,8 +1,8 @@
-import { useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Plus, Search } from 'lucide-react';
 import { useAsync } from '@/hooks/useAsync';
 import { useDebounce } from '@/hooks/useDebounce';
+import { useFiltros } from '@/hooks/useFiltros';
 import { listFichas, fichaCounts } from '@/services/fichas';
 import { Badge, PageHeader, Pagination, Tabs } from '@/components/ui/Layout';
 import { Empty, ErrorBox, Loading } from '@/components/ui/Feedback';
@@ -46,37 +46,39 @@ export default function FichasList({ fixedType }: { fixedType?: FichaType }) {
   const navigate = useNavigate();
 
   /*
-    MEJORA 4 · LLEGAR AQUÍ YA FILTRADO.
+    MEJORA 4 · LLEGAR AQUÍ YA FILTRADO, y PACK 4 · MEJORA 2 · SEGUIRLO
+    ESTANDO AL VOLVER.
 
     Los avisos del panel enlazan con «?tipo=…&estado=…» para que al
     pulsarlos se vea exactamente lo que hay que resolver, en vez de la
-    lista entera y a buscarlo. Solo se lee AL ABRIR: a partir de ahí
-    manda lo que toque la persona, y la dirección no se reescribe en
-    cada clic.
+    lista entera y a buscarlo. Eso ya funcionaba, pero solo AL ABRIR:
+    en cuanto se tocaba un filtro, la dirección se quedaba atrás y al
+    volver de una ficha se perdía todo.
+
+    Ahora la dirección es la única verdad: lo que se toca se escribe en
+    ella y lo que trae se lee de ella. El enlace del panel sigue
+    funcionando igual, letra por letra, porque los nombres de los
+    parámetros —«tipo» y «estado»— son los mismos de antes.
 
     Lo que venga por la dirección se valida contra los estados que
     existen de verdad para ese tipo. Un «?estado=loquesea» se ignora y
     se abre la lista normal, sin error.
   */
-  const [params] = useSearchParams();
-  const tipoInicial = ((): FichaType => {
-    const t = params.get('tipo');
-    return t === 'presupuesto' || t === 'visita' || t === 'aviso' ? t : (fixedType ?? 'presupuesto');
-  })();
-  const estadoInicial = ((): string => {
-    const e = params.get('estado');
-    const tipo = fixedType ?? tipoInicial;
-    return e && FICHA_STATUSES[tipo].some((s) => s.key === e) ? e : '';
-  })();
+  const { f, set } = useFiltros({
+    tipo: fixedType ?? 'presupuesto', estado: '', ver: '', buscar: '', pagina: '0',
+  });
 
-  const [type, setType] = useState<FichaType>(fixedType ?? tipoInicial);
-  const [status, setStatus] = useState(estadoInicial);
+  const type: FichaType = fixedType
+    ?? (f.tipo === 'presupuesto' || f.tipo === 'visita' || f.tipo === 'aviso'
+        ? f.tipo : 'presupuesto');
+  const status = FICHA_STATUSES[type].some((s) => s.key === f.estado) ? f.estado : '';
   // Si llega un estado concreto por la dirección, se mira en TODAS: hay
   // estados —«realizado», «cerrado»— que el filtro «abiertas» esconde.
-  const [state, setState] = useState<'abiertas' | 'todas' | 'archivadas'>(
-    estadoInicial ? 'todas' : 'abiertas');
-  const [search, setSearch] = useState('');
-  const [page, setPage] = useState(0);
+  const state: 'abiertas' | 'todas' | 'archivadas' =
+    f.ver === 'todas' || f.ver === 'archivadas' || f.ver === 'abiertas'
+      ? f.ver : (status ? 'todas' : 'abiertas');
+  const search = f.buscar;
+  const page = Number(f.pagina) || 0;
 
   const debounced = useDebounce(search, 300);
   const counts = useAsync(fichaCounts, []);
@@ -85,7 +87,7 @@ export default function FichasList({ fixedType }: { fixedType?: FichaType }) {
     [type, status, state, debounced, page],
   );
 
-  const reset = (next: FichaType) => { setType(next); setStatus(''); setPage(0); };
+  const reset = (next: FichaType) => set({ tipo: next, estado: '', pagina: '0' });
 
   return (
     <>
@@ -119,13 +121,14 @@ export default function FichasList({ fixedType }: { fixedType?: FichaType }) {
             <label htmlFor="ficha-search" className="sr-only">Buscar fichas</label>
             <input id="ficha-search" className="input" style={{ paddingLeft: 36 }}
                    placeholder="Buscar por código, asunto o dirección"
-                   value={search} onChange={(e) => { setSearch(e.target.value); setPage(0); }} />
+                   value={search}
+                   onChange={(e) => set({ buscar: e.target.value, pagina: '0' })} />
           </div>
 
           <div className="field" style={{ minWidth: 190 }}>
             <label htmlFor="ficha-status" className="sr-only">Estado</label>
             <select id="ficha-status" className="select" value={status}
-                    onChange={(e) => { setStatus(e.target.value); setPage(0); }}>
+                    onChange={(e) => set({ estado: e.target.value, pagina: '0' })}>
               <option value="">Todos los estados</option>
               {FICHA_STATUSES[type].map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
             </select>
@@ -134,7 +137,7 @@ export default function FichasList({ fixedType }: { fixedType?: FichaType }) {
           <div className="row" style={{ gap: 6 }}>
             {([['abiertas', 'Pendientes'], ['todas', 'Todas'], ['archivadas', 'Archivadas']] as const).map(([k, l]) => (
               <button key={k} className="chip" aria-pressed={state === k}
-                      onClick={() => { setState(k); setPage(0); }}>{l}</button>
+                      onClick={() => set({ ver: k, pagina: '0' })}>{l}</button>
             ))}
           </div>
         </div>
@@ -224,7 +227,7 @@ export default function FichasList({ fixedType }: { fixedType?: FichaType }) {
                     </tbody>
                   </table>
                 </div>
-                <Pagination page={page} pageSize={PAGE_SIZE} count={fichas.data.count} onPage={setPage} />
+                <Pagination page={page} pageSize={PAGE_SIZE} count={fichas.data.count} onPage={(n) => set({ pagina: String(n) })} />
               </>
             )}
         </div>

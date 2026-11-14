@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import {
   Building2, CalendarRange, CloudUpload, Database, Download, HardDrive, Hash,
-  Palette, RefreshCw, RotateCcw, Save, Smartphone, TriangleAlert, Upload,
+  Palette, RefreshCw, RotateCcw, Save, Smartphone, Trash2, TriangleAlert, Upload,
 } from 'lucide-react';
 import { useAsync } from '@/hooks/useAsync';
 import { useAuth } from '@/auth/AuthProvider';
@@ -24,6 +24,7 @@ import {
 import { normalizaHex, seLee, textoSobre } from '@/lib/colores';
 import { RESTORE_SCOPES, tablesForScopes, type BackupContents } from '@/lib/export/backup';
 import { MIME, downloadBytes } from '@/lib/download';
+import { downloadTrashZip, listTrash, purgeTrash } from '@/services/papelera';
 import { fmtBytes, fmtDate, fmtDateTime, fmtNumber } from '@/lib/format';
 import { Aviso } from '@/lib/errors';
 
@@ -878,7 +879,140 @@ function StorageTab({ settings, maxFileMb, onSaved }: {
         deja de verse en la aplicación pero sigue ocupando hasta que se elimina del todo.
         Las copias de seguridad se suben a Google Drive, así que ocupan allí y no en Supabase.
       </p>
+
+      {/* PACK 4 · MEJORA 4 · y aquí es donde se vacía, que hasta ahora
+          era lo único que la pantalla decía que había que hacer sin
+          ofrecer ninguna manera de hacerlo. */}
+      <Papelera onVaciada={() => { usage.reload(); resumen.reload(); }} />
     </Panel>
+  );
+}
+
+// ---------------------------------------------------------------------
+// PACK 4 · MEJORA 4 · LA PAPELERA
+//
+// Va DENTRO del panel de almacenamiento, debajo de las cifras, porque
+// es donde se mira cuando el espacio aprieta: la pantalla ya decía
+// «vacía la papelera» y no ofrecía ninguna manera de hacerlo.
+//
+// DESCARGAR ANTES DE VACIAR no es un adorno: vaciar no tiene vuelta
+// atrás, y bajarse el ZIP es la única red. Por eso el botón de
+// descargar va primero y el de vaciar va en rojo y con confirmación
+// escrita.
+// ---------------------------------------------------------------------
+function Papelera({ onVaciada }: { onVaciada: () => void }) {
+  const { toast, confirm } = useDialogs();
+  const [reloadKey, setReloadKey] = useState(0);
+  const [abierta, setAbierta] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const papelera = useAsync(() => (abierta ? listTrash() : Promise.resolve([])), [abierta, reloadKey]);
+
+  const docs = papelera.data ?? [];
+  const bytes = docs.reduce((s, d) => s + Number(d.size_bytes), 0);
+
+  async function descargar() {
+    if (!docs.length) return;
+    setBusy('zip');
+    try {
+      const zip = await downloadTrashZip(docs, (hechos, total) => setBusy(`zip:${hechos}/${total}`));
+      downloadBytes(zip.bytes, zip.fileName, MIME.zip);
+      toast.success(zip.fallos
+        ? `${zip.incluidos} archivos descargados · ${zip.fallos} no se han podido leer (mira el LEEME.txt)`
+        : `${zip.incluidos} archivos descargados`);
+    } catch (e) { toast.error(e); } finally { setBusy(null); }
+  }
+
+  async function vaciar() {
+    const ok = await confirm({
+      title: 'Vaciar la papelera',
+      message: (
+        <>
+          Se eliminarán <strong>{fmtNumber(docs.length)} archivos</strong> ({fmtBytes(bytes)}) y
+          <strong> no se podrán recuperar</strong>. Solo se toca lo que está en la papelera: lo
+          que sigue en uso no se ve afectado.
+          <div style={{ marginTop: 6 }}>
+            Si todavía no te has bajado el ZIP, cancela y bájatelo antes.
+          </div>
+        </>
+      ),
+      confirmLabel: 'Vaciar la papelera',
+      danger: true,
+    });
+    if (!ok) return;
+    setBusy('vaciar');
+    try {
+      const n = await purgeTrash();
+      toast.success(`${fmtNumber(n)} archivos eliminados definitivamente`);
+      setReloadKey((k) => k + 1);
+      onVaciada();
+    } catch (e) { toast.error(e); } finally { setBusy(null); }
+  }
+
+  return (
+    <div style={{ marginTop: 18, borderTop: '1px solid var(--line)', paddingTop: 14 }}>
+      <div className="row-between">
+        <span className="row" style={{ gap: 7 }}>
+          <Trash2 size={16} aria-hidden />
+          <strong>Papelera</strong>
+          {abierta && <span className="faint">{fmtNumber(docs.length)} · {fmtBytes(bytes)}</span>}
+        </span>
+        <button className="btn btn-sm btn-ghost" aria-expanded={abierta}
+                onClick={() => setAbierta((v) => !v)}>
+          {abierta ? 'Ocultar' : 'Ver qué hay'}
+        </button>
+      </div>
+
+      {abierta && (
+        papelera.loading && !papelera.data ? <Loading />
+          : papelera.error ? <ErrorBox message={papelera.error} />
+          : !docs.length ? (
+            <p className="hint" style={{ marginBottom: 0 }}>
+              La papelera está vacía. No hay nada que recuperar ni nada que ocupe de más.
+            </p>
+          ) : (
+            <>
+              <div className="row" style={{ marginTop: 10 }}>
+                <button className="btn btn-sm" onClick={descargar} disabled={busy !== null}>
+                  <Download />
+                  {busy?.startsWith('zip')
+                    ? `Descargando… ${busy.split(':')[1] ?? ''}`
+                    : 'Descargar todo en un ZIP'}
+                </button>
+                <button className="btn btn-sm btn-danger" onClick={vaciar} disabled={busy !== null}>
+                  <Trash2 />{busy === 'vaciar' ? 'Vaciando…' : 'Vaciar la papelera'}
+                </button>
+              </div>
+
+              <div className="table-wrap" style={{ marginTop: 10 }}>
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>Archivo</th><th>Venía de</th><th>Lo tiró</th>
+                      <th className="nowrap">Cuándo</th><th className="right">Ocupa</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {docs.map((d) => (
+                      <tr key={d.id}>
+                        <td>{d.file_name}</td>
+                        <td className="faint">{d.de}</td>
+                        <td className="faint">{d.deleted_by_name}</td>
+                        <td className="nowrap faint">{fmtDate(d.deleted_at)}</td>
+                        <td className="right num">{fmtBytes(Number(d.size_bytes))}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <p className="hint" style={{ marginBottom: 0 }}>
+                Vaciar elimina <strong>solo lo de esta lista</strong>, uno por uno y por su ruta.
+                No hay ninguna operación que borre el contenedor entero.
+              </p>
+            </>
+          )
+      )}
+    </div>
   );
 }
 
