@@ -1395,3 +1395,145 @@ presupuesto, si algún día se crean.
 
 Y una notificación sin destino **no se vuelve pulsable**: mandar a
 alguien a una pantalla que ya no existe es peor que no ofrecerle nada.
+
+---
+
+# PACK 4 · Peticiones de material, filtros, actividad y papelera
+
+## 1. El octavo dueño, y por qué no hay un segundo sistema de archivos
+
+Adjuntar documentos a una petición de material se podía resolver de dos
+maneras: una tabla propia de adjuntos de petición, o un dueño más en
+`documents`. Se eligió lo segundo, igual que se hizo con los correos
+recibidos (archivo 61) y con las tarjetas de Gestiones internas (71).
+
+No es por ahorrar una tabla. Es que el adjunto de una petición hereda
+**por construcción** la papelera, la cuota, el visor, el límite de
+tamaño, las dos categorías y el historial. Una tabla propia habría
+obligado a volver a resolver cada una de esas siete cosas, y a
+arreglarlas dos veces para siempre.
+
+La restricción `documents_one_owner` se vuelve a declarar con las ocho
+columnas. Es obligatorio: `num_nonnulls` no cuenta lo que no se le
+nombra, así que sin esa línea un adjunto de petición daría **cero**
+dueños y no entraría.
+
+## 2. La regla del proyecto no se «arregló»: se quitó
+
+Pedir material desde un parte sin proyecto devolvía «este parte todavía
+no tiene proyecto: el aviso de material va contra un proyecto». Antes de
+tocar nada se miró si la cadena aguantaba una petición sin proyecto, y
+resultó que **ya la aguantaba entera**:
+
+- el archivo 32 quitó el `not null` de `material_requests.project_id`;
+- el archivo 53 quitó el de `materials.project_id` y enseñó a
+  `accept_material_request` a crear material **de taller**, sin proyecto,
+  con su parámetro `p_project`;
+- y `submit_material_need` ya aceptaba peticiones sin proyecto desde el
+  botón «Solicitar material».
+
+Es decir: el único sitio que seguía cerrado era ese `if`. El mismo
+trabajador podía pedir material sin proyecto desde un botón y no desde
+el parte que tenía delante. La mejora es **una regla menos**, no una
+funcionalidad nueva, y por eso la función se vuelve a declarar entera
+derivada de su definición viva: para que se vea que no cambia nada más.
+
+## 3. «Última actividad» no se arregló reparando el camino
+
+La columna enseñaba «Sin actividad» en todas las filas. Se revisó la
+cadena entera —`fetchConActividad`, `touch_activity`, la vista, la
+pantalla— y **el código estaba bien de punta a punta**. Lo que falla es
+otra cosa: ese camino solo se escribe desde el navegador y **empezó a
+escribirse el día que se instaló el archivo 62**. Si esa migración no
+llegó a ejecutarse en Supabase, la columna `last_activity_at` ni
+siquiera existe, la consulta entera falla y todas las filas dicen «Sin
+actividad» aunque la gente esté trabajando.
+
+Reparar solo el camino habría dejado la columna empezando hoy. Así que
+la vista mira **las dos fuentes** y se queda con la más reciente:
+`user_activity` sabe de **navegar**, y `audit_log` sabe de **hacer** —y
+sabe **qué**— desde el primer día. No se crea ningún historial nuevo:
+`audit_log` ya existía y no se escribe ni una fila más por esto.
+
+Las filas del sistema (`actor_id` vacío) no son de nadie: en los datos
+de ejemplo son 120 de 705, y si se colaran todo el mundo parecería haber
+hecho lo mismo a la vez.
+
+## 4. Los filtros viven en la dirección, y se recuerdan en memoria
+
+Dos piezas, y las dos hacen falta porque resuelven cosas distintas.
+
+**La dirección** (`?fase=fabricacion&pagina=3`) hace que el botón
+«atrás» del navegador funcione solo y que la lista filtrada se pueda
+copiar y mandar por WhatsApp.
+
+**El recuerdo** hace falta porque el botón «← Proyectos» de la ficha de
+un proyecto **no es** el «atrás» del navegador: es un enlace a
+`/admin/proyectos`, sin filtros. Cambiar los doce enlaces de ese tipo
+para que arrastraran la dirección habría sido tocar media docena de
+pantallas para resolverlo a medias.
+
+El recuerdo está **en memoria**, en un `Map` del propio módulo, y no en
+`localStorage`: se pidió no añadir almacenamiento persistente que no
+haga falta, dura lo que dura la pestaña abierta —que es exactamente lo
+que dura «estoy trabajando en esto»— y no deja rastro en el ordenador de
+nadie. Al recargar o abrir una pestaña nueva, la lista sale limpia.
+
+**Y solo se repone al llegar, nunca después.** Sin esa distinción,
+quitar el último filtro sería imposible: al quitarlo la dirección se
+queda vacía, se volvería a mirar el recuerdo y se repondría lo que se
+acababa de quitar. Lo cazó una prueba de navegador, no una lectura.
+
+## 5. La papelera: lo que se pidió que NO existiera
+
+Se pidió expresamente que no hubiera una operación capaz de vaciar un
+contenedor del almacén, y que la operación quedara restringida al
+contenido de la papelera. Así está hecho:
+
+- `purge_trashed_documents` borra **filas de `documents`**, y solo las
+  que tienen `deleted_at` puesto. Esa condición está escrita en el
+  `where`, en una línea, a la vista;
+- devuelve **las rutas** de lo que ha borrado, y el navegador retira del
+  almacén exactamente esas y ninguna otra. No hay en ningún sitio un
+  «borra todo lo del contenedor»;
+- se prueba **por los dos lados**: que vaciar entero no toca el archivo
+  vivo, y que pedir expresamente que se borre un archivo vivo,
+  nombrándolo por su identificador, no borra nada.
+
+Se intentó dejar la función con los permisos de quien llama, para que la
+política `documents_delete` del archivo 28 siguiera aplicándose encima
+como segunda barrera. **No se puede**: anotar en el historial exige
+`log_event`, que solo puede ejecutar el servidor, y así tiene que ser.
+Entre una papelera que se vacía sin dejar rastro y una función `security
+definer` con el candado escrito a la vista, se eligió lo segundo.
+
+## 6. El ZIP de la papelera no necesitó ninguna dependencia
+
+Se preguntó si añadir JSZip y se dijo que sí. Al ir a añadirlo se miró
+qué hay, y **la casa ya escribe ZIP** desde la fase de las copias de
+seguridad: `src/lib/export/zip.ts`, sin comprimir y sin librerías, el
+mismo escritor que usa el backup y el Excel. Así que no se ha añadido
+ninguna dependencia, porque la instrucción permanente es no añadir las
+que no hacen falta y esta no hace falta.
+
+## 7. Adjuntar se pregunta, no se impone
+
+La primera versión abría el panel de archivos automáticamente después de
+mandar la petición. Dos baterías de pruebas que ya existían empezaron a
+fallar, y por un motivo que no era un detalle técnico: **la ventana
+tapaba la pantalla de alguien que ya había terminado**. La mayoría de
+las peticiones son una frase y nada más.
+
+Ahora hay dos botones: «Enviar», que manda y cierra, y «Mandar y
+adjuntar», que manda igual y además abre el panel. Lo decide quien
+escribe la petición, antes de mandarla.
+
+## 8. Una prueba antigua que cambió de verdad, y se dice
+
+`99_tests_ultima_conexion.sql` exigía que `user_last_sign_in` tuviera
+**exactamente cuatro columnas, en orden**. Ahora son seis. No se ha
+relajado la prueba: se sigue exigiendo la lista exacta y en orden, y se
+ha añadido una comprobación más de que las cuatro de siempre siguen
+primeras y con el mismo nombre. Lo que ha cambiado es cuál es la lista
+correcta, y queda escrito en el propio archivo —igual que se hizo cuando
+el archivo 62 la llevó de tres a cuatro—.

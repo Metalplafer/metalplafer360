@@ -245,6 +245,12 @@ export interface DocumentRow {
   report_id?: string | null;
   /** FASE 3.5 · La obra también puede ser dueña de un archivo. */
   work_id?: string | null;
+  /** MEJORA 6 · Y el correo del que salió una solicitud. */
+  mail_request_id?: string | null;
+  /** PACK 2 · MEJORA 5 · Y una tarjeta de Gestiones internas. */
+  internal_task_id?: string | null;
+  /** PACK 4 · MEJORA 1 · Y una petición de material. */
+  material_request_id?: string | null;
   uploaded_by: string | null;
   deleted_at: string | null;
   created_at: string;
@@ -626,6 +632,18 @@ export interface UserLastSignIn {
    * «last_sign_in_at», que es solo cuándo escribió su contraseña.
    */
   last_activity_at: string | null;
+  /**
+   * PACK 4 · MEJORA 3 · Lo más reciente entre navegar y HACER algo. La
+   * navegación solo se conoce desde que se instaló el archivo 62; el
+   * historial, desde el primer día. Por eso esta es la que enseña la
+   * pantalla, y «last_activity_at» se queda para quien la consultara.
+   */
+  last_action_at: string | null;
+  /**
+   * PACK 4 · MEJORA 3 · Qué fue esa última acción, en palabras. Vacío
+   * cuando lo último fue navegar: entonces no hay nada que contar.
+   */
+  last_action_label: string | null;
 }
 
 /**

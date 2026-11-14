@@ -38,8 +38,22 @@ export default function WorkersPage() {
    */
   const people = useAsync(() => listAllPeople(), [reloadKey]);
   const conexiones = useAsync(() => listLastSignIns(), [reloadKey]);
+  /**
+   * PACK 4 · MEJORA 3 · LA ÚLTIMA ACTIVIDAD, DE VERDAD.
+   *
+   * Antes se leía «last_activity_at», que solo sabe de navegar y solo
+   * desde el día que se instaló el archivo 62: si esa migración no se
+   * había ejecutado, la consulta entera fallaba y TODAS las filas
+   * decían «Sin actividad» aunque la gente estuviera trabajando.
+   *
+   * Ahora se lee «last_action_at», que es lo más reciente entre navegar
+   * y HACER algo, y el historial sabe de hacer desde el primer día. Y
+   * «last_action_label» dice QUÉ se hizo, cuando lo último fue una
+   * acción: «cuándo» sin «qué» obliga a ir a buscarlo al historial.
+   */
   const ultimaActividad = useMemo(
-    () => new Map((conexiones.data ?? []).map((c) => [c.user_id, c.last_activity_at])),
+    () => new Map((conexiones.data ?? []).map(
+      (c) => [c.user_id, { cuando: c.last_action_at, que: c.last_action_label }])),
     [conexiones.data],
   );
   const reload = () => setReloadKey((n) => n + 1);
@@ -179,7 +193,12 @@ export default function WorkersPage() {
                             escribió su contraseña —eso, con sesiones que
                             duran semanas, no dice nada— ni cuándo se tocó su
                             ficha ni el día del alta.
-                            Solo fecha y hora: ni qué hizo, ni un historial.
+
+                            PACK 4 · y debajo, en pequeño, QUÉ fue lo último,
+                            cuando lo último fue una acción. No es un
+                            historial: es UNA línea, la última, y el historial
+                            completo sigue estando donde estaba.
+
                             Si no ha hecho nada se dice con palabras, porque
                             una fecha inventada ahí sería peor que nada.
                           */}
@@ -187,8 +206,17 @@ export default function WorkersPage() {
                             ? <span className="faint" title={conexiones.error}>No se ha podido leer</span>
                             : conexiones.loading && !conexiones.data
                               ? <span className="faint">…</span>
-                              : ultimaActividad.get(person.id)
-                                ? fmtDateTime(ultimaActividad.get(person.id))
+                              : ultimaActividad.get(person.id)?.cuando
+                                ? (
+                                  <>
+                                    {fmtDateTime(ultimaActividad.get(person.id)!.cuando)}
+                                    {ultimaActividad.get(person.id)!.que && (
+                                      <div className="faint actividad-que">
+                                        {ultimaActividad.get(person.id)!.que}
+                                      </div>
+                                    )}
+                                  </>
+                                )
                                 : <span className="faint">Sin actividad</span>}
                         </td>
                         <td className="nowrap">{fmtDate(person.created_at)}</td>

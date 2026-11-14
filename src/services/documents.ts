@@ -24,7 +24,15 @@ export type DocOwner =
    * internas. Un dueño más, igual que el correo: no hay un segundo
    * sistema de archivos ni un «bucket» nuevo.
    */
-  | { internalTaskId: string };
+  | { internalTaskId: string }
+  /**
+   * PACK 4 · MEJORA 1 · Los adjuntos de una petición de material: la
+   * foto del perfil doblado, el albarán, la etiqueta del proveedor.
+   * Octavo dueño, mismo sistema de archivos. La carpeta «peticiones/»
+   * SÍ la conoce «storage_can_read» desde el archivo 73, y la abre solo
+   * a quien escribió la petición y a administración.
+   */
+  | { materialRequestId: string };
 
 function ownerColumn(owner: DocOwner) {
   if ('fichaId' in owner) return { column: 'ficha_id', id: owner.fichaId, folder: `fichas/${owner.fichaId}` };
@@ -46,6 +54,15 @@ function ownerColumn(owner: DocOwner) {
     return {
       column: 'internal_task_id', id: owner.internalTaskId,
       folder: `internas/${owner.internalTaskId}`,
+    };
+  }
+  // PACK 4 · MEJORA 1 · «peticiones/<id>/…». El segundo trozo de la
+  // ruta es el identificador de la petición, que es justo lo que mira
+  // «storage_can_read» para decidir quién entra.
+  if ('materialRequestId' in owner) {
+    return {
+      column: 'material_request_id', id: owner.materialRequestId,
+      folder: `peticiones/${owner.materialRequestId}`,
     };
   }
   return { column: 'order_id', id: owner.orderId, folder: `orders/${owner.orderId}` };

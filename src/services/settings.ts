@@ -119,16 +119,26 @@ export async function listAllPeople() {
 }
 
 /**
- * La última conexión de cada persona, en UNA consulta para toda la
+ * La última ACTIVIDAD de cada persona, en UNA consulta para toda la
  * lista: no una por empleado.
  *
- * Sale de «auth.users.last_sign_in_at», que mantiene el propio Supabase
- * Auth. La vista se la devuelve entera a administración y, a cualquier
- * otra persona, solo la suya.
+ * Se piden las dos fechas porque son cosas distintas y conviene no
+ * confundirlas:
+ *
+ *   · «last_activity_at» es cuándo usó la aplicación por última vez, y
+ *     es lo que enseña la pantalla;
+ *   · «last_sign_in_at» es cuándo escribió su contraseña, que con
+ *     sesiones de semanas no dice gran cosa. Se sigue trayendo porque
+ *     es barato y porque es la única pista de alguien que todavía no ha
+ *     hecho nada.
+ *
+ * La vista se la devuelve entera a administración y, a cualquier otra
+ * persona, solo la suya.
  */
 export async function listLastSignIns() {
   return unwrap(
-    await supabase.from('user_last_sign_in').select('user_id, last_sign_in_at'),
+    await supabase.from('user_last_sign_in')
+      .select('user_id, last_sign_in_at, last_activity_at, last_action_at, last_action_label'),
   ) as UserLastSignIn[];
 }
 

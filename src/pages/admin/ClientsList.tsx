@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Building2, Plus, Search, User } from 'lucide-react';
 import { useAsync } from '@/hooks/useAsync';
+import { useFiltros } from '@/hooks/useFiltros';
 import { useDebounce } from '@/hooks/useDebounce';
 import { listClients, type ClientFilters } from '@/services/clients';
 import { PageHeader, Pagination } from '@/components/ui/Layout';
@@ -37,9 +38,11 @@ function actividadDe(c: ClientOverview) {
 
 export default function ClientsList() {
   const navigate = useNavigate();
-  const [search, setSearch] = useState('');
-  const [state, setState] = useState<NonNullable<ClientFilters['state']>>('activos');
-  const [page, setPage] = useState(0);
+  // PACK 4 · MEJORA 2 · los filtros viven en la dirección.
+  const { f, set } = useFiltros({ buscar: '', estado: 'activos', pagina: '0' });
+  const search = f.buscar;
+  const state = f.estado as NonNullable<ClientFilters['state']>;
+  const page = Number(f.pagina) || 0;
   const [creating, setCreating] = useState(false);
 
   const debounced = useDebounce(search, 300);
@@ -63,12 +66,13 @@ export default function ClientsList() {
             <label htmlFor="client-search" className="sr-only">Buscar clientes</label>
             <input id="client-search" className="input" style={{ paddingLeft: 36 }}
                    placeholder="Buscar por nombre, CIF/NIF, teléfono o población"
-                   value={search} onChange={(e) => { setSearch(e.target.value); setPage(0); }} />
+                   value={search}
+                   onChange={(e) => set({ buscar: e.target.value, pagina: '0' })} />
           </div>
           <div className="row" style={{ gap: 6 }}>
             {STATES.map((s) => (
               <button key={s.key} className="chip" aria-pressed={state === s.key}
-                      onClick={() => { setState(s.key); setPage(0); }}>{s.label}</button>
+                      onClick={() => set({ estado: s.key, pagina: '0' })}>{s.label}</button>
             ))}
           </div>
         </div>
@@ -136,7 +140,7 @@ export default function ClientsList() {
                     </tbody>
                   </table>
                 </div>
-                <Pagination page={page} pageSize={PAGE_SIZE} count={clients.data.count} onPage={setPage} />
+                <Pagination page={page} pageSize={PAGE_SIZE} count={clients.data.count} onPage={(n) => set({ pagina: String(n) })} />
               </>
             )}
         </div>

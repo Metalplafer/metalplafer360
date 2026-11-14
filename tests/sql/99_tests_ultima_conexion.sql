@@ -12,8 +12,9 @@
 --   · que un trabajador solo se vea a sí mismo;
 --   · que «auth.users» siga sin poder leerse, que es lo que de verdad
 --     hay que proteger: ahí están las contraseñas cifradas y los tokens;
---   · que la vista no arrastre ni una columna más de las tres que hacen
---     falta;
+--   · que la vista no arrastre ni una columna más de las SEIS que hacen
+--     falta (eran tres en el archivo 54, cuatro desde el 62 y seis desde
+--     el 73);
 --   · y que entrar actualice la fecha SIN que nosotros escribamos nada.
 -- =====================================================================
 
@@ -35,24 +36,39 @@ select test.ok('uc_vista', 'La vista existe y no es de las que se ejecutan con p
 -- «auth.users» y devolvería un error en vez de la fecha. Es justo lo que
 -- la hace funcionar, así que se deja fijado.
 
--- Esta prueba exigía TRES columnas. Ahora son CUATRO: el archivo 62
--- añadió «last_activity_at» al final para la última actividad. No se ha
--- relajado nada —se sigue exigiendo la lista exacta y en orden—, lo que
--- ha cambiado es cuál es la lista correcta.
+-- Esta prueba exigía TRES columnas. Pasó a CUATRO con el archivo 62
+-- («last_activity_at») y ahora son SEIS: el archivo 73 añade al final
+-- «last_action_at» y «last_action_label» para que «Última actividad»
+-- diga la verdad mirando también el historial.
+--
+-- NO SE HA RELAJADO NADA. Se sigue exigiendo la lista EXACTA y EN
+-- ORDEN; lo que ha cambiado es cuál es la lista correcta. Si la
+-- siguiente migración colara una columna de más sin tocar esta línea,
+-- esta prueba volvería a fallar, que es para lo que está.
 --
 -- Y el orden importa de verdad, no es manía: «create or replace view»
--- solo deja AÑADIR columnas al final. Si alguien colara la nueva en
+-- solo deja AÑADIR columnas al final. Si alguien colara una nueva en
 -- medio, la migración fallaría en vuestra base de datos con una vista ya
--- creada. Que las tres de siempre sigan donde estaban es justo lo que
--- esta prueba protege.
-select test.ok('uc_vista', 'Devuelve exactamente cuatro columnas, en orden, y ninguna es un secreto',
+-- creada. Que las cuatro de siempre sigan donde estaban, con el mismo
+-- nombre, es justo lo que esta prueba protege.
+select test.ok('uc_vista', 'Devuelve exactamente seis columnas, en orden, y ninguna es un secreto',
   (select array_agg(column_name::text order by ordinal_position)
      from information_schema.columns
     where table_schema = 'public' and table_name = 'user_last_sign_in')
-  = array['user_id', 'last_sign_in_at', 'account_created_at', 'last_activity_at'],
+  = array['user_id', 'last_sign_in_at', 'account_created_at', 'last_activity_at',
+          'last_action_at', 'last_action_label'],
   (select string_agg(column_name, ', ' order by ordinal_position)
      from information_schema.columns
     where table_schema = 'public' and table_name = 'user_last_sign_in'));
+
+-- Y que las cuatro primeras no se hayan movido ni renombrado, que es la
+-- parte que rompería a quien ya consultaba esta vista.
+select test.ok('uc_vista', 'Las cuatro de siempre siguen primeras y en su sitio',
+  (select array_agg(column_name::text order by ordinal_position)
+     from information_schema.columns
+    where table_schema = 'public' and table_name = 'user_last_sign_in'
+      and ordinal_position <= 4)
+  = array['user_id', 'last_sign_in_at', 'account_created_at', 'last_activity_at']);
 
 -- El juego de pruebas: una conexión de hace un rato, otra de hace días y
 -- alguien que no ha entrado nunca.

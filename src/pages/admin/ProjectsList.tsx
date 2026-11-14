@@ -1,10 +1,10 @@
-import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Link } from 'react-router-dom';
 import { Plus, Search } from 'lucide-react';
 import { useAsync } from '@/hooks/useAsync';
 import { estiloDeObra } from '@/lib/colores';
 import { useDebounce } from '@/hooks/useDebounce';
+import { useFiltros } from '@/hooks/useFiltros';
 import { listProjects, projectCounts, type ProjectFilters } from '@/services/projects';
 import { Badge, PageHeader, Pagination } from '@/components/ui/Layout';
 import { PhaseMini } from '@/components/ui/PhaseRail';
@@ -19,17 +19,27 @@ const PAGE_SIZE = 25;
 
 export default function ProjectsList() {
   const navigate = useNavigate();
-  const [phase, setPhase] = useState<ProjectPhase | 'activos'>('activos');
-  const [state, setState] = useState<NonNullable<ProjectFilters['state']>>('activos');
-  const [search, setSearch] = useState('');
-  const [page, setPage] = useState(0);
+
+  /*
+    PACK 4 · MEJORA 2 · Los cinco filtros viven en la dirección, no en
+    el componente. Al volver de la ficha de un proyecto se encuentran
+    tal como se dejaron, y los nombres de abajo —«phase», «page»…— no
+    cambian: solo cambia DÓNDE se guardan.
+  */
+  const { f, set } = useFiltros({
+    fase: 'activos', estado: 'activos', buscar: '', pagina: '0', subestado: '',
+  });
+  const phase = f.fase as ProjectPhase | 'activos';
+  const state = f.estado as NonNullable<ProjectFilters['state']>;
+  const search = f.buscar;
+  const page = Number(f.pagina) || 0;
   /**
    * EL SUBESTADO por el que se filtra, si se ha elegido uno.
    *
    * Es lo que hace falta para la pregunta de todos los días: «¿qué hay
    * esperando material?». Antes había que abrir los proyectos uno a uno.
    */
-  const [substatus, setSubstatus] = useState('');
+  const substatus = f.subestado;
 
   const debounced = useDebounce(search, 300);
   const counts = useAsync(projectCounts, []);
@@ -75,12 +85,11 @@ export default function ProjectsList() {
    * habría quedado escondido en un selector que ya no lo ofrece.
    */
   function cambiarFase(siguiente: ProjectPhase | 'activos') {
-    setPhase(siguiente);
-    setPage(0);
     const permitidos = siguiente === 'activos'
-      ? PHASES.flatMap((f) => SUBSTATUSES[f] ?? [])
+      ? PHASES.flatMap((x) => SUBSTATUSES[x] ?? [])
       : SUBSTATUSES[siguiente] ?? [];
-    if (substatus && !permitidos.some((s) => s.key === substatus)) setSubstatus('');
+    const sigue = substatus && permitidos.some((s) => s.key === substatus);
+    set({ fase: siguiente, pagina: '0', subestado: sigue ? substatus : '' });
     // Un subestado que la fase nueva SÍ tiene se queda puesto: pasar de
     // Fabricación a Montaje con «Falta material» es una pregunta legítima.
   }
@@ -102,7 +111,8 @@ export default function ProjectsList() {
             <label htmlFor="project-search" className="sr-only">Buscar proyectos</label>
             <input id="project-search" className="input" style={{ paddingLeft: 36 }}
                    placeholder="Buscar por código, nombre o dirección"
-                   value={search} onChange={(e) => { setSearch(e.target.value); setPage(0); }} />
+                   value={search}
+                   onChange={(e) => set({ buscar: e.target.value, pagina: '0' })} />
           </div>
 
           <div className="row" style={{ gap: 6 }}>
@@ -122,7 +132,7 @@ export default function ProjectsList() {
             <label htmlFor="project-substatus" className="sr-only">Filtrar por subestado</label>
             <select id="project-substatus" className="select" style={{ maxWidth: 240 }}
                     value={substatus}
-                    onChange={(e) => { setSubstatus(e.target.value); setPage(0); }}>
+                    onChange={(e) => set({ subestado: e.target.value, pagina: '0' })}>
               <option value="">Cualquier subestado</option>
               {opcionesSubestado.map((s) => (
                 <option key={s.key} value={s.key}>
@@ -132,7 +142,9 @@ export default function ProjectsList() {
               ))}
             </select>
             <button className="chip" aria-pressed={state === 'archivados'}
-                    onClick={() => { setState(state === 'archivados' ? 'activos' : 'archivados'); setPage(0); }}>
+                    onClick={() => set({
+                      estado: state === 'archivados' ? 'activos' : 'archivados', pagina: '0',
+                    })}>
               Archivados
             </button>
           </div>
@@ -221,7 +233,7 @@ export default function ProjectsList() {
                     </tbody>
                   </table>
                 </div>
-                <Pagination page={page} pageSize={PAGE_SIZE} count={projects.data.count} onPage={setPage} />
+                <Pagination page={page} pageSize={PAGE_SIZE} count={projects.data.count} onPage={(n) => set({ pagina: String(n) })} />
               </>
             )}
         </div>

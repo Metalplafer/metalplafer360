@@ -1,7 +1,7 @@
-import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Building, Plus } from 'lucide-react';
 import { useAsync } from '@/hooks/useAsync';
+import { useFiltros } from '@/hooks/useFiltros';
 import { useDebounce } from '@/hooks/useDebounce';
 import { Empty, ErrorBox, Loading } from '@/components/ui/Feedback';
 import { Badge, PageHeader, Pagination, Panel, Tabs } from '@/components/ui/Layout';
@@ -15,9 +15,12 @@ import { listWorks } from '@/services/works';
  * Mayor 25» con su puerta, su barandilla y su cerramiento.
  */
 export default function WorksList() {
-  const [state, setState] = useState<'activas' | 'archivadas'>('activas');
-  const [search, setSearch] = useState('');
-  const [page, setPage] = useState(1);
+  // PACK 4 · MEJORA 2 · los filtros viven en la dirección: volver de
+  // una obra ya no devuelve la lista al principio.
+  const { f, set } = useFiltros({ estado: 'activas', buscar: '', pagina: '1' });
+  const state = f.estado as 'activas' | 'archivadas';
+  const search = f.buscar;
+  const page = Number(f.pagina) || 1;
   const buscado = useDebounce(search, 300);
 
   const obras = useAsync(
@@ -38,7 +41,7 @@ export default function WorksList() {
       <section className="panel">
         <Tabs
           value={state}
-          onChange={(v) => { setState(v); setPage(1); }}
+          onChange={(v) => set({ estado: v, pagina: '1' })}
           tabs={[
             { key: 'activas' as const, label: 'Activas' },
             { key: 'archivadas' as const, label: 'Archivadas' },
@@ -49,7 +52,8 @@ export default function WorksList() {
       <Panel>
         <div className="row" style={{ marginBottom: 12 }}>
           <input className="input" placeholder="Buscar por nombre, número o dirección"
-                 value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
+                 value={search}
+                 onChange={(e) => set({ buscar: e.target.value, pagina: '1' })} />
         </div>
 
         {obras.loading && !obras.data ? <Loading />
@@ -91,7 +95,7 @@ export default function WorksList() {
                   </table>
                 </div>
                 <Pagination page={page} count={obras.data?.total ?? 0} pageSize={25}
-                            onPage={setPage} />
+                            onPage={(n) => set({ pagina: String(n) })} />
               </>
             )}
       </Panel>

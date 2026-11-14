@@ -85,6 +85,11 @@ documentos e historial.
 | Planificar fabricación y montaje desde el calendario | ✅ Funcionando |
 | Las notificaciones llevan al elemento que las generó | ✅ Funcionando |
 | El trabajador documenta su proyecto o aviso sin crear un parte | ✅ Funcionando |
+| Adjuntar fotos y documentos a una petición de material | ✅ Funcionando |
+| Pedir material desde un parte que todavía no tiene proyecto | ✅ Funcionando |
+| Los filtros de las listas siguen puestos al volver atrás | ✅ Funcionando |
+| «Última actividad» mira el historial, no solo la navegación | ✅ Funcionando |
+| Papelera de archivos: verla, descargarla en un ZIP y vaciarla | ✅ Funcionando |
 | Configuración: empresa, numeración, copias y almacenamiento | ✅ Funcionando |
 | Aplicación instalable en el móvil (PWA) | ✅ Funcionando |
 | Papelera de documentos, con recuperación | ✅ Funcionando |
@@ -344,8 +349,11 @@ Tablas creadas hasta ahora:
 - **`materials`** — material pendiente. Sin precio, sin número de pedido y sin solicitante.
 - **`material_requests`** — lo que comunica el taller. Nunca se convierte solo en material.
 - **`payments`** — cobros parciales. Sin número de factura.
-- **`documents`** — archivos de fichas, proyectos, órdenes y partes, con papelera
-  y dos categorías: técnica y administrativa.
+- **`documents`** — archivos con papelera y dos categorías, técnica y
+  administrativa. Un archivo tiene **un solo dueño**, y los dueños posibles son
+  ocho: ficha, proyecto, orden, parte, obra, correo recibido, tarjeta de
+  Gestiones internas y **petición de material**. Lo impone la base de datos con
+  la restricción `documents_one_owner`, no la pantalla.
 - **`comments`** — comentarios de texto de fichas, proyectos, órdenes, partes y obras.
 - **`backups`** — qué copia se hizo, cuándo, con cuántas filas y dónde quedó.
 - **`project_workers`** — quién está asignado a cada proyecto.
@@ -363,6 +371,11 @@ donde está el dinero:
 - **`planned_spans`** — los tramos planificados, filtrados por a quién le toca.
 - **`profiles_full`** — el perfil con sus datos personales: el propio, o todos si
   quien pregunta es administración.
+- **`trashed_documents`** — qué hay en la papelera de archivos y de dónde venía
+  cada cosa, en palabras. Aplica los permisos de quien pregunta, así que en la
+  práctica solo la ve administración.
+- **`user_last_sign_in`** — por persona: última conexión, alta de la cuenta,
+  última navegación y **última acción con su resumen**.
 
 Los datos son accesibles y modificables directamente desde el editor SQL de
 Supabase: la aplicación no es el único camino para trabajar con ellos.

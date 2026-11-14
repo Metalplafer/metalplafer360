@@ -1645,9 +1645,14 @@ export async function stubSupabase(context, {
       if (!parte) return fail('No se encuentra el parte de trabajo', 'P0002');
       const texto = (body()?.p_body ?? '').trim();
       if (!texto) return fail('Escribe qué material falta');
-      if (!parte.project_id) {
-        return fail('Este parte todavía no tiene proyecto: el aviso de material va contra un proyecto');
-      }
+      /*
+        PACK 4 · MEJORA 1 · AQUÍ ESTABA LA REGLA QUE SE LEVANTA.
+
+        Decía «este parte todavía no tiene proyecto» y rechazaba la
+        petición. La migración 73 la quitó: la petición entra con el
+        proyecto del parte, que puede ser nulo, y administración decide
+        a qué proyecto va al revisarla.
+      */
       const peticion = {
         id: `mr-${Math.random().toString(36).slice(2, 8)}`,
         project_id: parte.project_id, order_id: null, worker_id: actor().id,
@@ -1661,6 +1666,30 @@ export async function stubSupabase(context, {
     }
 
     // ---- BLOQUE 2 · categorías de documentación y borrado ------------
+
+    /**
+     * PACK 4 · MEJORA 4 · «purge_trashed_documents».
+     *
+     * Lo que importa reproducir aquí es el CANDADO, no el borrado: solo
+     * entra lo que tiene «deleted_at» puesto, aunque se le pase a mano
+     * el identificador de un archivo vivo. Devuelve las rutas, que es
+     * lo que el navegador usa para retirarlas del almacén.
+     */
+    if (path === '/rest/v1/rpc/purge_trashed_documents') {
+      if (soloAdmin()) return fail('No tienes permisos para realizar esta acción.', '42501');
+      const ids = body()?.p_ids ?? null;
+      const fuera = db.documents.filter(
+        (d) => d.deleted_at && (!ids || ids.includes(d.id)),
+      );
+      const rutas = fuera.map((d) => d.storage_path);
+      const sacar = new Set(fuera.map((d) => d.id));
+      db.documents = db.documents.filter((d) => !sacar.has(d.id));
+      if (rutas.length) {
+        registrar(`${rutas.length} archivo(s) eliminados definitivamente de la papelera`,
+          null, 'documento');
+      }
+      return json(rutas);
+    }
 
     if (path === '/rest/v1/rpc/move_document_scope') {
       if (soloAdmin()) return fail('No tienes permisos para realizar esta acción.', '42501');
@@ -4969,14 +4998,94 @@ export async function stubSupabase(context, {
         user_id: p.id,
         last_sign_in_at: p.last_sign_in_at ?? null,
         account_created_at: p.created_at ?? null,
-        // La última ACTIVIDAD, que es lo que enseña la pantalla desde
+        // La última ACTIVIDAD, que es lo que enseñaba la pantalla desde
         // la migración 62. Sale de «db.actividad», que es donde la deja
-        // «touch_activity». Vacío = esa persona no ha hecho nada.
+        // «touch_activity». Vacío = esa persona no ha navegado.
         last_activity_at: db.actividad?.[p.id] ?? null,
+        /*
+          PACK 4 · MEJORA 3 · lo más reciente entre navegar y HACER
+          algo, y qué fue si fue una acción. Igual que la vista de
+          verdad: las filas del sistema —«actor_id» vacío— no son de
+          nadie, y de las de una persona vale la última.
+        */
+        ...(() => {
+          const navego = db.actividad?.[p.id] ?? null;
+          const suyas = (db.audit_log ?? [])
+            .filter((l) => l.actor_id === p.id)
+            .sort((x, y) => String(y.occurred_at).localeCompare(String(x.occurred_at)));
+          const accion = suyas[0] ?? null;
+          const cuando = [navego, accion?.occurred_at ?? null]
+            .filter(Boolean)
+            .sort()
+            .pop() ?? null;
+          return {
+            last_action_at: cuando,
+            last_action_label: accion && (!navego || accion.occurred_at >= navego)
+              ? accion.summary : null,
+          };
+        })(),
       }));
       const rows = soloAdmin()
         ? todas.filter((r) => actual && r.user_id === actual.id)
         : todas;
+      return json(applyFilters(rows, url));
+    }
+
+    /**
+     * PACK 4 · MEJORA 4 · «trashed_documents»: qué hay en la papelera.
+     *
+     * Igual que la vista de verdad: solo lo que tiene «deleted_at»
+     * puesto, con de dónde venía cada archivo en palabras, y solo para
+     * administración —la vista de verdad aplica las políticas de quien
+     * pregunta, y la rama de la papelera de «documents_select» es
+     * «is_admin()»—.
+     */
+    if (path === '/rest/v1/trashed_documents') {
+      if (soloAdmin()) return json([]);
+      const deDonde = (d) => {
+        if (d.ficha_id) {
+          const f = db.fichas.find((x) => x.id === d.ficha_id);
+          return `Presupuesto o aviso ${f?.code ?? '—'}`;
+        }
+        if (d.project_id) {
+          const x = db.projects.find((y) => y.id === d.project_id);
+          return `Proyecto ${x?.code ?? '—'}`;
+        }
+        if (d.order_id) {
+          const o = db.work_orders.find((x) => x.id === d.order_id);
+          return `Orden ${o?.code ?? '—'}`;
+        }
+        if (d.report_id) {
+          const r = db.work_reports.find((x) => x.id === d.report_id);
+          return `Parte ${r?.code ?? '—'}`;
+        }
+        if (d.work_id) {
+          const w = (db.works ?? []).find((x) => x.id === d.work_id);
+          return `Obra ${w?.name ?? '—'}`;
+        }
+        if (d.mail_request_id) return 'Correo';
+        if (d.internal_task_id) {
+          const it = (db.internal_tasks ?? []).find((x) => x.id === d.internal_task_id);
+          return `Tarea interna ${it?.title ?? '—'}`;
+        }
+        if (d.material_request_id) return 'Petición de material';
+        return 'Sin origen';
+      };
+      const rows = db.documents
+        .filter((d) => d.deleted_at)
+        .map((d) => ({
+          id: d.id,
+          file_name: d.file_name,
+          storage_path: d.storage_path,
+          size_bytes: d.size_bytes ?? 0,
+          category: d.category,
+          scope: d.scope,
+          deleted_at: d.deleted_at,
+          deleted_by: d.deleted_by ?? null,
+          deleted_by_name:
+            people.find((x) => x.id === d.deleted_by)?.full_name ?? 'Alguien',
+          de: deDonde(d),
+        }));
       return json(applyFilters(rows, url));
     }
 

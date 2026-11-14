@@ -1,47 +1,42 @@
-# PACK 3 · Buscador, calendario y notificaciones
+# PACK 4 · Peticiones de material, filtros, actividad y papelera
 
-Tres mejoras. Esto es todo lo que tienes que hacer tú, en orden.
+Cuatro mejoras. Esto es todo lo que tienes que hacer tú, en orden.
 
-> **Antes de nada:**
+> **Antes de nada, cuatro cosas que tienes que saber:**
 >
 > 1. **No he ejecutado nada en tu Supabase, ni he publicado en GitHub, ni
->    he hecho commit.** La migración es un archivo para que la ejecutes.
-> 2. **He trabajado sobre el ZIP que me mandaste el 5 de noviembre.** Lo
->    comparé archivo por archivo con mi copia del Pack 2: era
->    **idéntico**, así que partes de ahí sin conflictos.
-> 3. **Hay dos baterías de pruebas que fallan y no son de este pack.**
->    Apartado 9, con la demostración.
+>    he hecho commit ni push.** La migración es un archivo para que la
+>    ejecutes tú.
+> 2. **He trabajado sobre tu ZIP del 5 de noviembre MÁS mi entrega del
+>    Pack 3.** Tu ZIP no llevaba el Pack 3 —era la base *para* el Pack 3—,
+>    así que si no has aplicado el Pack 3 todavía, aplícalo antes: la
+>    migración de este pack es la **73** y da por hecha la **72**.
+> 3. **No he añadido ninguna dependencia nueva**, aunque habíamos
+>    acordado añadir JSZip. Al ir a hacerlo encontré que la aplicación ya
+>    escribe ZIP por su cuenta. Apartado 4.
+> 4. **Hay dos baterías de pruebas que fallan y no son de este pack.**
+>    Apartado 9, con la demostración de que fallaban antes.
+>
+> Las instrucciones del Pack 3 se han guardado en `ENTREGA-PACK-3.md`.
 
 ---
 
-## 1. Lo que cambia, y lo que NO hizo falta inventar
+## 1. Lo que cambia, y dónde
 
 | Mejora | Dónde se resuelve | Migración |
 |---|---|---|
-| 1 · Buscador general | 1 función SQL + 1 componente | 72 |
-| 2 · Planificar desde el calendario | **se reutiliza lo que ya existía** | 72 |
-| 3 · Notificaciones que llevan a su elemento | 2 columnas + 1 componente | 72 |
+| 1 · Adjuntos en las peticiones de material | 1 columna + 4 reglas de permisos + 1 panel | 73 |
+| 1b · Pedir material desde un parte sin proyecto | **una regla que se quita** | 73 |
+| 2 · Los filtros no se pierden al volver atrás | **solo navegador**, ni una línea de SQL | — |
+| 3 · «Última actividad» dice la verdad | 2 columnas más en una vista | 73 |
+| 4 · Descargar y vaciar la papelera | 1 vista + 1 función | 73 |
 
-**Una sola migración, la 72.** No toca ni una fila existente.
+**Una sola migración, la 73.** No borra ni modifica ni un dato que ya
+exista. No crea ninguna tabla. No desactiva ninguna política.
 
-### La mejora 2 ya estaba hecha casi entera
-
-Antes de escribir nada se leyó qué hay. La planificación de fabricación
-y montaje **existe desde el archivo 30**, y está donde tiene que estar:
-en el propio proyecto.
-
-- `projects.fab_start` / `fab_end` y `mont_start` / `mont_end` guardan el
-  periodo de cada fase. Así que una asignación hecha desde el calendario
-  **ya queda vinculada al proyecto**: no es una anotación suelta, es el
-  mismo dato que el proyecto enseña en su ficha.
-- `set_phase_dates` (archivo 34) ya ponía y quitaba esos periodos, solo
-  para administración, marcando la fase como puesta a mano.
-- Y el calendario **ya pintaba esos tramos en todos sus días**, con color
-  propio para cada tipo (archivo 56).
-
-Por eso **no se ha creado ninguna tabla de eventos**. Crearla habría
-duplicado la planificación y dejado las fechas de un proyecto en dos
-sitios, que es justo lo que pediste evitar.
+**Cada bloque se puede probar por separado**, como pediste: los tres
+bloques de la migración no se llaman entre sí y no comparten ni una
+tabla. Si uno diera guerra, los otros dos siguen funcionando.
 
 ---
 
@@ -51,384 +46,338 @@ sitios, que es justo lo que pediste evitar.
 
 | Archivo | Qué es |
 |---|---|
-| `supabase/sql/72_buscador_calendario_avisos.sql` | La migración. **La ejecutas tú.** |
-| `src/services/buscador.ts` | La llamada al buscador y a dónde lleva cada resultado. |
-| `src/components/shared/BuscadorGeneral.tsx` | La caja de búsqueda y su panel de resultados. |
-| `src/components/shared/PlanificarModal.tsx` | La ventana de planificar fabricación o montaje. |
-| `src/lib/avisos.ts` | A dónde lleva cada notificación. |
-| `tests/sql/99_tests_pack3.sql` | 32 comprobaciones de SQL. |
-| `tests/e2e/pack3.mjs` | 30 comprobaciones en navegador. |
-| `INSTRUCCIONES-INSTALACION.md` | Esto. |
+| `supabase/sql/73_pack4_peticiones_actividad_papelera.sql` | La migración. **La ejecutas tú.** |
+| `src/hooks/useFiltros.ts` | Mejora 2: los filtros en la dirección, con memoria. |
+| `src/services/papelera.ts` | Mejora 4: listar, descargar en ZIP y vaciar. |
+| `src/components/shared/AdjuntosPeticionModal.tsx` | Mejora 1: adjuntar a la petición recién enviada. |
+| `tests/sql/99_tests_pack4.sql` | 55 comprobaciones contra PostgreSQL. |
+| `tests/e2e/pack4.mjs` | 38 comprobaciones en navegador. |
+| `ENTREGA-PACK-3.md` | Las instrucciones del Pack 3, guardadas. |
 
 ### Modificados
 
 | Archivo | Qué cambia |
 |---|---|
-| `src/layouts/AdminLayout.tsx` | Monta el buscador en la barra de arriba. |
-| `src/components/ui/NotificationsBell.tsx` | Las notificaciones con destino son pulsables. |
-| `src/components/shared/CalendarWeek.tsx` | El «+» de cada día. |
-| `src/pages/admin/CalendarPage.tsx` | Abre la ventana de planificar; pulsar un tramo manual lo edita. |
-| `src/pages/admin/ProjectDetail.tsx` | Enseña la observación del tramo. |
-| `src/services/calendar.ts` | `set_phase_dates` con nota, y `movePhaseDates`. |
-| `src/types/db.ts` | Tipos del buscador, notas de tramo y destinos de notificación. |
-| `src/styles/components.css` | Estilos del buscador, del «+» y del aviso pulsable. |
-| `tests/e2e/fake-supabase.mjs` | La Supabase de pruebas entiende lo nuevo. |
-| `package.json` | `test:pack3`, añadido a `test:all`. |
-| `README.md`, `docs/DECISIONES.md` | Documentación. |
-
-**Lo que NO se ha tocado:** las funciones de correo (las tuyas, con el
-límite de `MAIL_MAX_MB`), Gestiones internas, los partes, los documentos,
-y ninguna política RLS existente.
-
----
-
-## 3. Resumen de los cambios en Supabase
-
-### Tablas y columnas
-
-| Tabla | Columna | Tipo | Para qué |
-|---|---|---|---|
-| `projects` | `fab_note` | `text` (≤500) | Observación del tramo de fabricación |
-| `projects` | `mont_note` | `text` (≤500) | Observación del tramo de montaje |
-| `notifications` | `ficha_id` | `uuid` → `fichas` | A qué presupuesto o aviso lleva |
-| `notifications` | `project_id` | `uuid` → `projects` | A qué proyecto lleva |
-
-Las cuatro **nacen vacías**. Ninguna fila existente cambia.
-
-### Restricciones e índices
-
-| Nombre | Qué hace |
-|---|---|
-| `projects_fab_note_len` / `projects_mont_note_len` | Tope de 500 caracteres |
-| `notifications_ficha_idx` / `notifications_project_idx` | Índice por clave ajena (regla de la casa) |
-
-### Funciones
-
-| Función | Estado | Qué hace |
-|---|---|---|
-| `search_admin(text, int)` | **Nueva** | El buscador. Admin-only, comprobado dentro. |
-| `move_phase_dates(uuid, uuid, text, date, date, text)` | **Nueva** | Mueve un tramo entre proyectos, atómico. |
-| `set_phase_dates(uuid, text, date, date, text)` | **Reemplazada** | La de siempre más la nota del tramo. |
-| `notify_late_materials()` | **Reemplazada** | Igual que antes, pero el aviso lleva su proyecto. |
-
-### ⚠️ `set_phase_dates` se TIRA y se vuelve a crear
-
-Un parámetro más con valor por omisión **no reemplaza** una función:
-crea una segunda con otra firma. Entonces una llamada con cuatro
-argumentos encajaría en las dos y PostgreSQL la rechazaría por ambigua,
-rompiendo el calendario. Por eso la migración hace
-`drop function ... (uuid, text, date, date)` antes de crear la de cinco.
-
-La de cinco **sigue admitiendo las llamadas de cuatro argumentos**, así
-que nada que ya existiera deja de funcionar. Se comprobó: las pruebas de
-SQL la llaman con cuatro y siguen pasando.
-
-### Políticas RLS
-
-**Ninguna se modifica, ninguna se desactiva.** La protección del buscador
-no es una política: es `assert_admin()` dentro de la función, que es lo
-que impide que un trabajador la use aunque llame a la API directamente.
-
-`search_admin` es `security definer`, así que se salta las políticas de
-fila. Por eso lo primero que hace es comprobar que quien pregunta es
-administración, que es quien ya puede ver todos los proyectos, todos los
-presupuestos y todos los avisos. **No enseña nada que esa persona no
-pudiera abrir por su cuenta.**
-
-### Storage
-
-**Sin cambios.** Este pack no toca archivos.
+| `src/types/db.ts` | El octavo dueño de un documento y las dos columnas de actividad. |
+| `src/services/documents.ts` | El dueño `materialRequestId` y su carpeta `peticiones/`. |
+| `src/services/settings.ts` | Lee las dos columnas nuevas de la vista. |
+| `src/components/shared/MaterialNeedButton.tsx` | Botón «Mandar y adjuntar». |
+| `src/pages/worker/ReportDetail.tsx` | Lo mismo desde un parte; ya no exige proyecto. |
+| `src/pages/admin/MaterialsList.tsx` | Los archivos de cada petición, plegados. |
+| `src/pages/admin/ProjectsList.tsx` | Filtros en la dirección. |
+| `src/pages/admin/FichasList.tsx` | Filtros en la dirección (ya leía `?tipo=`; ahora también escribe). |
+| `src/pages/admin/WorksList.tsx` | Filtros en la dirección. |
+| `src/pages/admin/ClientsList.tsx` | Filtros en la dirección. |
+| `src/pages/admin/WorkersPage.tsx` | «Última actividad» con su resumen. |
+| `src/pages/admin/SettingsPage.tsx` | El panel de la papelera. |
+| `src/styles/components.css` | Una clase para el resumen de la actividad. |
+| `tests/sql/99_tests_ultima_conexion.sql` | La vista pasa de 4 columnas a 6. Apartado 8. |
+| `tests/e2e/fake-supabase.mjs` | El simulador aprende lo nuevo. |
+| `package.json` | `npm run test:pack4`. **Sin dependencias nuevas.** |
+| `README.md`, `docs/DECISIONES.md`, este archivo | Documentación. |
 
 ---
 
-## 4. La migración · ejecutarla
+## 3. Qué tienes que hacer, en orden
 
-En Supabase → SQL Editor, pega
-**`72_buscador_calendario_avisos.sql` entero** y ejecútalo de una vez.
-Se puede ejecutar varias veces sin hacer daño.
+### Paso 1 · Ejecutar la migración en Supabase
 
-### Consultas de comprobación
+1. Entra en tu proyecto de Supabase → **SQL Editor** → **New query**.
+2. Pega **el archivo entero**
+   `supabase/sql/73_pack4_peticiones_actividad_papelera.sql`.
+3. **Run.**
+
+Se puede ejecutar varias veces sin hacer daño. Tarda un segundo.
+
+> **Si da error en el bloque B**, mira primero si llegaste a ejecutar el
+> archivo `62_ultima_actividad.sql`. Es muy probable que no, y es justo
+> la causa más probable de que «Última actividad» enseñe «Sin actividad»
+> en todas las filas. La primera consulta del apartado 5 te lo dice.
+
+### Paso 2 · Comprobar que entró
+
+Pega esto en el mismo editor. El archivo 73 lleva seis consultas de
+comprobación comentadas al final; estas son las tres que más importan:
 
 ```sql
--- 1) Las dos columnas del tramo (deben salir las dos):
-select column_name from information_schema.columns
- where table_schema = 'public' and table_name = 'projects'
-   and column_name in ('fab_note', 'mont_note');
+-- 1) El octavo dueño existe y la restricción lo cuenta
+select pg_get_constraintdef(oid) from pg_constraint
+ where conname = 'documents_one_owner';
+-- Tiene que nombrar «material_request_id».
 
--- 2) Que solo queda UNA «set_phase_dates», la de cinco argumentos:
-select pg_get_function_identity_arguments(oid) as argumentos
-  from pg_proc where proname = 'set_phase_dates';
---    debe devolver UNA fila, acabada en «, text»
+-- 2) La regla del proyecto ya no está
+select prosrc not like '%raise exception ''Este parte%' as regla_quitada
+  from pg_proc where proname = 'submit_material_request_report';
+-- Tiene que devolver «t».
 
--- 3) Los destinos de las notificaciones:
-select column_name from information_schema.columns
- where table_schema = 'public' and table_name = 'notifications'
-   and column_name in ('ficha_id', 'project_id');
-
--- 4) Sus índices:
-select indexname from pg_indexes where tablename = 'notifications'
-   and indexname in ('notifications_ficha_idx', 'notifications_project_idx');
-
--- 5) EL BUSCADOR, con el nombre de un cliente tuyo de verdad:
-select tipo, code, titulo, cliente, estado, relevancia
-  from public.search_admin('soler')   -- cámbialo por uno tuyo
- order by relevancia desc;
-
--- 6) Y que no se ha concedido nada nuevo a «anon» (sin filas):
-select grantee, privilege_type from information_schema.role_table_grants
- where table_name in ('projects', 'notifications') and grantee = 'anon';
+-- 3) La vista de actividad tiene seis columnas, en orden
+select string_agg(column_name, ', ' order by ordinal_position)
+  from information_schema.columns
+ where table_schema = 'public' and table_name = 'user_last_sign_in';
+-- user_id, last_sign_in_at, account_created_at, last_activity_at,
+-- last_action_at, last_action_label
 ```
 
-### Si algo falla
+### Paso 3 · Subir el código
 
-Todo es `create or replace` y `add column if not exists`. Vuelve a
-ejecutarla entera: no duplica nada.
-
-Para deshacerla:
-
-```sql
--- Las notas del tramo (borra las que se hayan escrito):
-alter table public.projects drop column if exists fab_note;
-alter table public.projects drop column if exists mont_note;
-
--- Los destinos de las notificaciones:
-alter table public.notifications drop column if exists ficha_id;
-alter table public.notifications drop column if exists project_id;
-
--- El buscador y el movimiento de tramos:
-drop function if exists public.search_admin(text, int);
-drop function if exists public.move_phase_dates(uuid, uuid, text, date, date, text);
-
--- Y «set_phase_dates» vuelve a su versión de cuatro argumentos:
-drop function if exists public.set_phase_dates(uuid, text, date, date, text);
-```
-…y después **vuelve a ejecutar los archivos 34 y 53**, que contienen las
-versiones anteriores de `set_phase_dates` y `notify_late_materials`.
-
----
-
-## 5. Comandos de PowerShell
-
-Desde la carpeta del proyecto:
+Nuestro procedimiento de siempre: directo sobre `main`, sin ramas ni
+pull requests.
 
 ```powershell
-# Comprobaciones
-npm run typecheck
-npm test
-npm run test:sql
-npm run test:pack3          # este pack, en navegador
-npm run build
+cd C:\ruta\a\metalplafer360
 
-# Todo de una vez (tarda)
-npm run test:all
-```
-
-Si `npm run test:sql` no arranca porque falta PostgreSQL local, sáltalo:
-las comprobaciones de SQL las he ejecutado yo y están en el apartado 8.
-
----
-
-## 6. Comandos de git
-
-**No los he ejecutado.** Quedan escritos para cuando revises el código.
-
-```powershell
 git checkout main
 git pull
 
-git checkout -b pack3-buscador-calendario-avisos
+git add supabase/sql/73_pack4_peticiones_actividad_papelera.sql
+git add src/hooks/useFiltros.ts
+git add src/services/papelera.ts
+git add src/components/shared/AdjuntosPeticionModal.tsx
+git add src/components/shared/MaterialNeedButton.tsx
+git add src/services/documents.ts src/services/settings.ts src/types/db.ts
+git add src/pages/worker/ReportDetail.tsx
+git add src/pages/admin/MaterialsList.tsx src/pages/admin/ProjectsList.tsx
+git add src/pages/admin/FichasList.tsx src/pages/admin/WorksList.tsx
+git add src/pages/admin/ClientsList.tsx src/pages/admin/WorkersPage.tsx
+git add src/pages/admin/SettingsPage.tsx src/styles/components.css
+git add tests/sql/99_tests_pack4.sql tests/sql/99_tests_ultima_conexion.sql
+git add tests/e2e/pack4.mjs tests/e2e/fake-supabase.mjs
+git add package.json README.md docs/DECISIONES.md
+git add INSTRUCCIONES-INSTALACION.md ENTREGA-PACK-3.md
 
-git add supabase/sql/72_buscador_calendario_avisos.sql
-git add src/services/buscador.ts src/lib/avisos.ts
-git add src/components/shared/BuscadorGeneral.tsx
-git add src/components/shared/PlanificarModal.tsx
-git add src/components/shared/CalendarWeek.tsx
-git add src/components/ui/NotificationsBell.tsx
-git add src/layouts/AdminLayout.tsx
-git add src/pages/admin/CalendarPage.tsx src/pages/admin/ProjectDetail.tsx
-git add src/services/calendar.ts src/types/db.ts src/styles/components.css
-git add tests/sql/99_tests_pack3.sql tests/e2e/pack3.mjs tests/e2e/fake-supabase.mjs
-git add package.json README.md docs/DECISIONES.md INSTRUCCIONES-INSTALACION.md
+git commit -m "Pack 4: adjuntos en peticiones de material, filtros que se conservan, ultima actividad real y papelera"
 
-git commit -m "Pack 3: buscador general, planificar desde el calendario y notificaciones con destino"
-
-git push -u origin pack3-buscador-calendario-avisos
+git push origin main
 ```
 
-**Ejecuta la migración ANTES de publicar la web.** El frontend cuenta con
-la columna `fab_note` y con la función `search_admin`: sin ellas, el
-buscador da error y planificar no guarda la observación.
+GitHub Actions publica solo. Mira la pestaña **Actions** hasta el ✅ y
+entra en <https://metalplafer.github.io/metalplafer360/>.
 
----
+> **Haz el paso 1 antes que el paso 3.** Si publicas el código con la
+> migración sin ejecutar, la pantalla de Configuración pedirá una vista
+> que todavía no existe y el panel de la papelera dará error.
 
-## 7. Cómo probar cada mejora
+### Paso 4 · Probarlo con las manos
 
-### Mejora 1 · el buscador
-
-1. Entra como administración: la caja está **arriba**.
-2. Escribe el nombre de un cliente: salen sus **proyectos, presupuestos
-   y avisos**, cada uno con su etiqueta de tipo.
-3. Escribe parte del nombre de un proyecto: lo encuentra.
-4. Escribe un código completo (`PROY-2026-007`): sale **el primero**.
-5. Escribe algo que no existe: lo dice con claridad.
-6. Escribe una sola letra: pide al menos dos (y no consulta).
-7. Pulsa un resultado de cada tipo: abre el elemento correcto.
-8. La equis limpia la caja.
-9. **Entra con un trabajador: no debe ver el buscador.**
-10. Para probar la protección de verdad, desde la consola del navegador
-    con su sesión:
-    `await supabase.rpc('search_admin', { p_text: 'soler' })`
-    debe devolver **42501**, no una lista.
-
-### Mejora 2 · planificar desde el calendario
-
-11. En el calendario, pasa por encima de un día: aparece un **`+`**.
-12. Púlsalo: se abre la ventana con **ese día ya puesto** como inicio.
-13. Elige **Fabricación**, busca un proyecto, pon fin tres días después
-    y escribe una observación. Guarda.
-14. El tramo aparece **en los cuatro días**, con el color de fabricación.
-15. Haz lo mismo con **Montaje** en otro proyecto: color distinto.
-16. **Entra en el proyecto**: las fechas están en «Planificación», con
-    «Fijado a mano» y con tu observación debajo.
-17. Vuelve al calendario y **pulsa el tramo**: se abre para editarlo.
-18. Cambia las fechas y guarda. Comprueba en el proyecto.
-19. Cambia el **proyecto** en esa misma ventana y guarda: el tramo se va
-    del primero y aparece en el segundo. Compruébalo en los dos.
-20. Pulsa **Quitar**: el proyecto vuelve a no tener fechas y la
-    observación desaparece con ellas.
-21. **Recarga la página**: todo sigue donde estaba.
-22. Si eliges un proyecto que **ya tenía** ese tramo en otras fechas, te
-    avisa de que lo va a **mover**, no a duplicar.
-23. **Entra con un trabajador**: en su calendario no hay ningún `+`.
-
-### Mejora 3 · notificaciones
-
-24. Abre la campana: los avisos con destino se ven como enlaces.
-25. Pulsa uno de **parte de trabajo**: abre ese parte.
-26. Pulsa uno de **material retrasado**: abre su proyecto.
-27. Comprueba que **un aviso ya leído también se puede pulsar**.
-28. Comprueba que **pulsar NO lo marca como leído**: el contador no baja.
-    «Marcar leídos» sigue siendo el único que lo hace.
-29. Un aviso antiguo de **orden de trabajo** no es pulsable, a propósito:
-    ese módulo se retiró y su pantalla no existe.
-30. El contador y la campana funcionan igual que siempre.
-
----
-
-## 8. Pruebas ejecutadas y resultados reales
-
-Todo el 05/11/2026, en el entorno de desarrollo.
-
-| Comprobación | Resultado |
-|---|---|
-| `npx tsc --noEmit` | **limpio** |
-| `npx vitest run` | **201 de 201** |
-| `bash tests/sql/run_all.sh` | **1976 de 1976** contra PostgreSQL 16 real (eran 1944; **32 nuevas**) |
-| `npm run test:pack3` | **30 de 30** |
-| 28 baterías de navegador | **1534 comprobaciones · 26 baterías verdes** |
-| `npm run build` | correcta |
-
-### Las comprobaciones nuevas de SQL, por grupo
-
-| Grupo | | Qué fija |
+| Mejora | Qué hacer | Qué tiene que pasar |
 |---|---|---|
-| `p3_buscar` | 9 | Encuentra por cliente, por nombre parcial y por código; sin duplicados; lo archivado no sale |
-| `p3_permisos` | 5 | Ni trabajador ni anónimo usan el buscador ni planifican |
-| `p3_plan` | 8 | Escribe en el proyecto; periodo de varios días; la nota se guarda y se borra con las fechas |
-| `p3_mover` | 5 | El tramo llega al destino y **se va del origen**; un fallo no mueve nada |
-| `p3_avisos` | 5 | Las columnas y sus índices; el material retrasado lleva su proyecto; borrar el elemento no deja enlace roto |
-
-### Y se comprobó que las pruebas muerden
-
-Cinco mutaciones, **las cinco cazadas**:
-
-| Lo que se rompió a propósito | Quién lo cazó |
-|---|---|
-| Todas las notificaciones a una pantalla genérica | `pack3.mjs`, 3 comprobaciones |
-| El buscador deja de mirar el nombre del cliente | SQL · `p3_buscar` |
-| Mover un tramo lo deja en los **dos** proyectos | SQL · `p3_mover` |
-| El buscador deja de comprobar quién pregunta | SQL · `p3_permisos` |
-| La nota del tramo no se borra con las fechas | SQL · `p3_plan` |
-
-### Una prueba me corrigió a mí
-
-Puse el código `PROY-BUSCA-001` a un proyecto de prueba y la prueba
-falló. La base de datos se lo había cambiado a `PROY-2026-059`: **hay un
-disparador que asigna el código al insertar**. La prueba ahora comprueba
-por identificador, que es lo estable.
-
-### NO comprobado · dicho expresamente
-
-- **Nada contra tu Supabase real ni contra la web publicada.**
-- **La migración no se ha ejecutado**: solo instalada desde cero en un
-  PostgreSQL de pruebas.
-- **El buscador no se ha medido con tus datos reales.** Con los de
-  ejemplo responde al momento; con miles de proyectos habría que mirar
-  si hace falta un índice de texto. No lo he añadido porque añadirlo «por
-  si acaso» es inventar un problema.
-- **No se ha probado en un móvil de verdad**, solo a 390 px de ancho.
+| 1 | Material → Avisos del taller → «Archivos» en una petición | Se despliega el panel y deja subir |
+| 1 | Desde el móvil: Solicitar material → «Mandar y adjuntar» | Manda y abre el panel |
+| 1b | Un parte **sin proyecto** → «Falta material» → Enviar | Entra sin error y sale en Avisos del taller |
+| 2 | Proyectos → filtra por fase y escribe en el buscador → abre uno → «← Proyectos» | Vuelve con los filtros puestos |
+| 2 | Y pulsa otra vez el chip de la fase para quitarlo | Se quita de verdad y se ven todos |
+| 3 | Configuración → Trabajadores | Ya no pone «Sin actividad» a quien ha hecho algo, y dice qué hizo |
+| 4 | Configuración → Almacenamiento → «Ver qué hay» | Sale la lista con de dónde venía cada archivo |
+| 4 | «Descargar todo en un ZIP» y **luego** «Vaciar la papelera» | Baja el ZIP; al vaciar, el espacio ocupado baja |
 
 ---
 
-## 9. Dos baterías que fallan y NO son de este pack
+## 4. Lo de JSZip: no hizo falta
 
-`bloque3` y `bloque4` fallan. **No los he roto yo, y está demostrado**:
-extraje el código del último commit —sin nada de lo mío— y falla igual.
+Te pregunté si añadía JSZip para el ZIP de la papelera y dijiste que sí.
+Al ir a añadirlo miré qué hay en el proyecto, y la aplicación **ya
+escribe ZIP**: `src/lib/export/zip.ts`, el mismo escritor que usan las
+copias de seguridad y la exportación a Excel. Sin comprimir y sin
+librerías, a propósito, para que los archivos se abran dentro de diez
+años sin depender de nada.
 
-Es aritmética de fechas dentro de las propias pruebas. Cogen «el primer
-lunes del mes que viene» como fecha de trabajo, pero el calendario que
-enseñan es el del mes actual, que son seis semanas:
+Así que no he añadido la dependencia, porque tu instrucción permanente
+es no añadir las que no hagan falta y esta no hace falta. Si aun así
+prefieres JSZip, dímelo y lo cambio: son unas quince líneas.
 
-```
-hoy 05/11/2026 · la rejilla va del 26/10 al 06/12 (casillas 0 a 41)
-el primer lunes del mes que viene es el 07/12 → casilla 42
+**Un límite que debes conocer:** ese escritor no usa ZIP64, así que el
+ZIP de la papelera no puede pasar de 4 GB en total. Con papeleras
+normales no lo vas a rozar; si algún día la tuya fuera mayor, vacíala en
+dos veces o dímelo y le pongo ZIP64.
+
+---
+
+## 5. Si «Última actividad» sigue vacía después de esto
+
+Lo más probable es que el archivo `62_ultima_actividad.sql` no llegara a
+ejecutarse nunca en tu Supabase. Compruébalo:
+
+```sql
+select count(*) as existe_la_tabla
+  from information_schema.tables
+ where table_schema = 'public' and table_name = 'user_activity';
 ```
 
-Una casilla fuera. En `bloque3` el bloque del arrastre **se salta entero
-en silencio** y falla la comprobación siguiente; en `bloque4` la obra se
-coloca fuera de lo que se ve.
+- **Devuelve 0** → ejecuta primero `supabase/sql/62_ultima_actividad.sql`
+  y después el 73. Ahí estaba el fallo.
+- **Devuelve 1** → la tabla existe. Mira qué ve la pantalla:
 
-**No los he tocado**, porque pediste no sobrescribir archivos ajenos al
-pack. La corrección es una línea en cada uno: en vez del primer lunes del
-mes que viene, **el lunes de la tercera semana de la propia rejilla**
-(`mondayOf(startOfMonth(HOY)) + 14 días`). Siempre es lunes, siempre cae
-en la casilla 14 y nunca se sale; lo comprobé con cinco fechas repartidas
-por el año.
+```sql
+select user_id, last_activity_at, last_action_at, last_action_label
+  from public.user_last_sign_in
+ order by last_action_at desc nulls last;
+```
 
-Dímelo y lo arreglo.
+Si `last_action_at` sale con fecha y la pantalla sigue diciendo «Sin
+actividad», entonces el que no se ha actualizado es el código: repite el
+paso 3 y recarga con **Ctrl+F5**.
 
 ---
 
-## 10. Estado de cada mejora
+## 6. Qué cambia en tu Supabase, exactamente
 
-| | Estado |
+**Se añade:**
+
+- una columna: `documents.material_request_id`, con su índice;
+- una función nueva: `owns_material_request(uuid)`;
+- una vista nueva: `trashed_documents`;
+- una función nueva: `purge_trashed_documents(uuid[])`;
+- dos columnas al final de la vista `user_last_sign_in`.
+
+**Se vuelve a declarar (mismo nombre, una rama más cada una):**
+
+- la restricción `documents_one_owner`, ahora con ocho dueños;
+- las funciones `storage_can_read` y `storage_can_upload`;
+- las políticas `documents_select` y `documents_insert`;
+- la función `submit_material_request_report`, con **una regla menos**.
+
+**No se toca nada más.** Ni una fila de datos, ni una migración
+anterior, ni los permisos de nadie más allá de lo que dice la tabla de
+abajo.
+
+### Quién gana permiso, y nadie más
+
+| Quién | Qué puede hacer ahora que antes no |
 |---|---|
-| 1 · Buscador general | **Implementado y probado en desarrollo** |
-| 2 · Planificar desde el calendario | **Implementado y probado en desarrollo** |
-| 3 · Notificaciones con destino | **Implementado y probado en desarrollo** |
-| Migración 72 | **PENDIENTE DE EJECUTAR** en Supabase |
-| Comprobación con datos reales | **PENDIENTE** |
-| Comprobación en la web publicada | **PENDIENTE** |
+| El trabajador que **escribió** una petición | Ver y subir archivos de **esa** petición |
+| Administración | Lo mismo, como en todo lo demás |
+| Cualquier otro trabajador | **Nada.** Ni ve ni sube a peticiones ajenas |
+| Sin sesión | **Nada** |
+
+Las carpetas `mail/` e `internas/` siguen cerradas al trabajador: añadir
+una rama al `case` de `storage_can_read` no podía abrirlas, y hay una
+prueba que lo deja fijado para que siga siendo así.
 
 ---
 
-## 11. Lo que este pack NO hace
+## 7. Lo que NO he hecho, y por qué
 
-- **El buscador no busca visitas técnicas.** Pediste tres tipos de
-  resultado —proyectos, avisos y presupuestos— y son esos. Añadirlas es
-  una línea si las quieres.
-- **Tampoco busca clientes, obras, materiales ni partes** como resultado.
-  El cliente es por lo que se busca, no lo que sale.
-- **No hay notificaciones nuevas.** Se enlazan las que ya existían; no se
-  ha inventado ninguna de presupuesto ni de aviso, porque hoy no las
-  genera nada y decidiste no crearlas.
-- **Un proyecto sigue teniendo un solo tramo por fase.** Volver a
-  asignar lo mueve. Partirlo en dos exigiría una tabla nueva, y
-  decidiste que no hace falta.
-- **El calendario no comprueba disponibilidad.** Puedes planificar dos
-  proyectos a la vez en los mismos días: la función de siempre tampoco
-  lo comprobaba, y cambiarlo no era de este pack.
-- **Los tramos que coloca el cálculo automático no se editan desde el
-  calendario**: pulsarlos lleva al proyecto. Solo se abre la ventana en
-  los que ya estaban puestos a mano, para no mezclar sin querer lo
-  automático con lo manual.
+- **No he ejecutado nada en tu Supabase.** Ni una consulta.
+- **No he hecho commit, push ni despliegue.** Ni he tocado tu ordenador.
+- **No he vuelto a ejecutar `40_importar_holded.sql`.**
+- **No he añadido ninguna dependencia** (apartado 4).
+- **No he añadido almacenamiento persistente.** El recuerdo de los
+  filtros vive en memoria y muere con la pestaña.
+- **No he creado ninguna operación que vacíe un contenedor del almacén.**
+  Vaciar la papelera borra filas con `deleted_at` puesto y retira del
+  almacén **solo esas rutas**, una por una.
+- **No he tocado archivos ajenos a este pack.**
+- **No he arreglado `bloque3`/`bloque4`** (apartado 9): fallan desde
+  antes y arreglarlos no es de este pack. Te digo cuál es el arreglo por
+  si lo quieres.
+- **No he arreglado `correo.descargaConApi`**, que sigue pendiente desde
+  la entrega del correo: es la línea `const conClave = Boolean(apiKey);`
+  en `mail-inbound/index.ts`. Sigue fuera de este pack y sin
+  autorización.
+
+---
+
+## 8. Una prueba antigua que ha cambiado, y por qué no es trampa
+
+`tests/sql/99_tests_ultima_conexion.sql` exigía que la vista
+`user_last_sign_in` tuviera **exactamente cuatro columnas, en orden**.
+Este pack le añade dos al final, así que esa prueba fallaba.
+
+**No la he relajado.** Sigue exigiendo la lista exacta y en orden —ahora
+de seis—, y le he **añadido** una comprobación más: que las cuatro de
+siempre siguen primeras y con el mismo nombre, que es lo que rompería a
+quien ya consultaba esa vista. El motivo está escrito dentro del propio
+archivo, igual que se hizo cuando el archivo 62 la llevó de tres a
+cuatro.
+
+Si el cambio no te convence, dímelo y la dejo como estaba: entonces la
+vista no puede crecer y la mejora 3 habría que resolverla de otra forma.
+
+---
+
+## 9. Las dos pruebas que fallan y no son de este pack
+
+`npm run test:bloque3` y `npm run test:bloque4` fallan:
+
+```
+✗ El proyecto avisa de que esa fase está fijada a mano
+✗ La obra aparece en el calendario como un elemento más
+```
+
+**Lo he demostrado, no supuesto:** he ejecutado esas dos baterías contra
+**el ZIP que me mandaste el 5 de noviembre, sin tocar**, y fallan
+exactamente igual, con el mismo texto. No son del Pack 3 ni del Pack 4.
+
+**La causa.** Las dos pruebas eligen «el primer lunes del mes que viene»
+y luego buscan esa casilla en la rejilla del mes **actual**, que tiene 42
+casillas. Según el día en que se ejecuten, ese lunes cae en el índice 42:
+una casilla fuera. La prueba se salta en silencio el bloque de arrastrar
+—`if (destinoIdx >= 0 && destinoIdx < 42)`— y la comprobación de después
+falla porque el arrastre nunca llegó a hacerse.
+
+**El arreglo**, si lo autorizas, son dos líneas por archivo: elegir el
+día como `mondayOf(startOfMonth(HOY)) + 14 días`, que siempre cae en el
+índice 14 y siempre está dentro. **No lo he aplicado**: es tocar pruebas
+que no son de este pack, y eso no se hace sin que lo digas.
+
+---
+
+## 10. Las pruebas de este pack
+
+Todo esto lo he ejecutado yo aquí, contra un PostgreSQL 16 de verdad y
+un navegador de verdad. Lo que **no** he podido probar es tu Supabase ni
+tu publicación, y eso lo tienes que mirar tú.
+
+| Qué | Resultado |
+|---|---|
+| `npm run typecheck` | Limpio |
+| `npm test` (unidad) | **201 de 201** |
+| `npm run test:sql` (PostgreSQL 16 real) | **2032 de 2032** (56 más que antes del pack) |
+| `npm run test:pack4` (navegador) | **38 de 38** |
+| Resto de baterías de navegador | **26 de 28 verdes** (las dos de siempre, apartado 9) |
+| `npm run build` | Compila |
+
+### Y cinco mutaciones, para saber si las pruebas sirven
+
+Una prueba que pasa no demuestra nada si también pasaría con el código
+roto. Rompí a propósito cinco reglas del pack, una a una, y comprobé que
+alguna prueba lo cazaba. **Las cinco cazadas**, y los archivos
+restaurados con la huella `sha256` comprobada:
+
+| Qué rompí | Quién lo cazó |
+|---|---|
+| Quitar la carpeta `peticiones/` de `storage_can_read` | `p4_almacen` |
+| Quitar `deleted_at is not null` al vaciar la papelera | `p4_papelera` · «Y EL ARCHIVO VIVO SIGUE AHÍ» |
+| Quitar `assert_admin()` de vaciar la papelera | `p4_papelera_permisos` |
+| Que la actividad mirara solo la navegación | `p4_actividad` |
+| Que los filtros dejaran de recordarse | `pack4.mjs` · «Al volver con ← Proyectos» |
+
+### Dos fallos que encontraron las pruebas mientras lo hacía
+
+1. **El mecanismo de filtros no dejaba quitar el último filtro.** Al
+   quitarlo, la dirección se quedaba vacía, se volvía a mirar el
+   recuerdo y se reponía lo que se acababa de quitar. Lo cazó la prueba
+   de navegador, no una lectura del código.
+2. **Abrir el panel de adjuntos automáticamente tapaba la pantalla.**
+   Dos baterías que ya existían empezaron a fallar porque la ventana se
+   ponía delante de alguien que ya había terminado. Por eso ahora hay
+   dos botones y lo decide quien escribe la petición.
+
+Los dos están corregidos y los dos tienen una comprobación que los
+vigila.
+
+---
+
+## 11. Si algo va mal
+
+| Qué ves | Qué pasa | Qué hacer |
+|---|---|---|
+| «Sin actividad» en todas las filas | Falta el archivo 62 | Apartado 5 |
+| El panel de la papelera da error | La migración 73 no se ha ejecutado | Paso 1 |
+| «No tienes permisos» al vaciar | No eres administración | Entra con tu cuenta |
+| El ZIP baja con menos archivos de los que esperabas | Alguno no se pudo leer | Mira el `LEEME.txt` dentro del ZIP: dice cuáles y por qué |
+| Los filtros no se conservan | El navegador tiene el código viejo | **Ctrl+F5** |
+| «Este parte todavía no tiene proyecto» | La migración 73 no se ha ejecutado | Paso 1 |
+
+Nada de esto deja datos a medias: la migración no borra ni modifica
+ninguna fila existente.
