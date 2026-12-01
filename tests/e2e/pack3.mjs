@@ -203,7 +203,12 @@ try {
   await page.locator('.modal select[aria-label^="Proyecto"]').selectOption('p1');
   await page.locator('#pl-hasta').fill(DIA_FIN);
   await page.locator('#pl-nota').fill('Llevar la plantilla nueva');
-  await page.locator('.modal-foot button:has-text("Guardar")').click();
+  // PACK 5 · el botón de guardar ya no dice «Guardar» al crear: dice
+  // «Añadir el tramo», porque desde el Pack 5 añade un periodo en vez de
+  // sustituir el que hubiera. Se pulsa por su papel —el botón principal
+  // de la ventana— y no por su texto, que es lo que de verdad se quiere
+  // decir aquí y además aguanta el siguiente cambio de palabras.
+  await page.locator('.modal-foot button.btn-primary').click();
   await page.waitForTimeout(1400);
 
   /*
@@ -234,7 +239,7 @@ try {
   await page.locator('.modal').waitFor({ timeout: 10000 });
   await page.locator('.modal .chip:has-text("Montaje")').click();
   await page.locator('.modal select[aria-label^="Proyecto"]').selectOption('p2');
-  await page.locator('.modal-foot button:has-text("Guardar")').click();
+  await page.locator('.modal-foot button.btn-primary').click();
   await page.waitForTimeout(1400);
 
   const p2 = db.projects.find((p) => p.id === 'p2');

@@ -22,10 +22,34 @@ import type { NotificationRow } from '@/types/db';
  * si un aviso llevara parte y proyecto, el parte es lo que lo generó.
  */
 export function rutaDelAviso(n: NotificationRow): string | null {
-  if (n.report_id) return `/admin/partes/${n.report_id}`;
-  if (n.ficha_id) return `/admin/fichas/${n.ficha_id}`;
-  if (n.project_id) return `/admin/proyectos/${n.project_id}`;
-  return null;
+  const base = n.report_id ? `/admin/partes/${n.report_id}`
+    : n.ficha_id ? `/admin/fichas/${n.ficha_id}`
+    : n.project_id ? `/admin/proyectos/${n.project_id}`
+    // PACK 5 · MEJORA 4 · Las obras admiten comentarios y menciones, así
+    // que también tienen a dónde llevar. Antes no: una mención en una
+    // obra llegaba sin destino y el aviso no se podía ni pulsar.
+    : n.work_id ? `/admin/obras/${n.work_id}`
+    : null;
+
+  return base ? conComentario(base, n) : null;
+}
+
+/**
+ * PACK 5 · MEJORA 4 · Y SI EL AVISO VIENE DE UN COMENTARIO, HASTA ÉL.
+ *
+ * Se añade «?comentario=…» a la dirección y el panel de comentarios lo
+ * lee: baja hasta ese comentario y lo destaca unos segundos.
+ *
+ * Un parámetro de búsqueda y NO un «#ancla» a propósito: la aplicación
+ * usa encaminamiento por «hash» —«#/admin/proyectos/…»—, así que un
+ * segundo «#» dentro de la dirección no llegaría a ninguna parte.
+ *
+ * Si el comentario ya no existe, «comment_id» viene vacío —su clave
+ * ajena es «on delete set null»— y el aviso lleva al elemento sin más,
+ * que es lo correcto: el sitio sigue ahí aunque el comentario no.
+ */
+function conComentario(base: string, n: NotificationRow): string {
+  return n.comment_id ? `${base}?comentario=${n.comment_id}` : base;
 }
 
 /**
@@ -38,6 +62,9 @@ export function rutaDelAviso(n: NotificationRow): string | null {
  * que va a acabar en un «no tienes permiso».
  */
 export function rutaDelAvisoTrabajador(n: NotificationRow): string | null {
-  if (n.report_id) return `/t/partes/${n.report_id}`;
+  // PACK 5 · con su comentario, si de ahí viene: un trabajador
+  // mencionado en el comentario de su parte también tiene derecho a que
+  // el aviso le lleve al comentario y no solo al parte.
+  if (n.report_id) return conComentario(`/t/partes/${n.report_id}`, n);
   return null;
 }

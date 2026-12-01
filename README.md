@@ -90,6 +90,11 @@ documentos e historial.
 | Los filtros de las listas siguen puestos al volver atrás | ✅ Funcionando |
 | «Última actividad» mira el historial, no solo la navegación | ✅ Funcionando |
 | Papelera de archivos: verla, descargarla en un ZIP y vaciarla | ✅ Funcionando |
+| Varios periodos de fabricación y de montaje por proyecto, con huecos | ✅ Funcionando |
+| Cada periodo se edita, se mueve y se quita por separado | ✅ Funcionando |
+| Eventos «Otros» de varios días, en una sola pastilla | ✅ Funcionando |
+| «Otros» viene marcado al abrir el calendario | ✅ Funcionando |
+| La notificación de una mención lleva AL COMENTARIO y lo destaca | ✅ Funcionando |
 | Configuración: empresa, numeración, copias y almacenamiento | ✅ Funcionando |
 | Aplicación instalable en el móvil (PWA) | ✅ Funcionando |
 | Papelera de documentos, con recuperación | ✅ Funcionando |
@@ -360,6 +365,11 @@ Tablas creadas hasta ahora:
 - **`work_reports`** — partes de trabajo (`PT-2026-001`): qué se hizo y cuántas horas.
 - **`non_working_days`** — festivos y días que el taller no abre.
 - **`calendar_notes`** — los eventos «Otros» del calendario.
+- **`project_spans`** — los periodos planificados de un proyecto: varios de
+  fabricación y varios de montaje, con días sin trabajo entre medias. **Es la
+  fuente de verdad de la planificación**; las columnas `fab_start`, `fab_end`,
+  `mont_start` y `mont_end` de un proyecto son su espejo —el sobre de los
+  tramos— y las mantiene un disparador.
 - **`works`** — las obras (`OBRA-2026-001`): agrupan los proyectos de un mismo sitio.
 - **`work_extras`** — costes extras de una obra: transporte, grúa, trabajos añadidos.
 
@@ -368,7 +378,9 @@ donde está el dinero:
 
 - **`worker_projects`** — su proyecto, con las fechas planificadas y sin un euro.
 - **`worker_fichas`** — su visita o su aviso, sin el importe.
-- **`planned_spans`** — los tramos planificados, filtrados por a quién le toca.
+- **`planned_spans`** — los tramos planificados, UNO POR FILA, filtrados por a
+  quién le toca. Desde el Pack 5 lee `project_spans` y trae el identificador de
+  cada tramo, que es lo que permite mover o editar uno sin tocar los demás.
 - **`profiles_full`** — el perfil con sus datos personales: el propio, o todos si
   quien pregunta es administración.
 - **`trashed_documents`** — qué hay en la papelera de archivos y de dónde venía

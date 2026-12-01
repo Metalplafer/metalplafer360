@@ -192,8 +192,22 @@ describe('la rejilla del mes', () => {
  * regla nueva, que es la que ahora tiene que cumplirse.
  */
 describe('encender y apagar categorías del calendario', () => {
-  it('al abrir el calendario solo están fabricación y montaje', () => {
-    expect(CALENDAR_DEFECTO).toEqual(['fabricacion', 'montaje']);
+  /*
+    PACK 5 · MEJORA 3 · ESTA PRUEBA EXIGÍA DOS CATEGORÍAS Y AHORA EXIGE
+    TRES. No se ha relajado: se sigue exigiendo la lista EXACTA y en
+    orden, y lo que ha cambiado es cuál es la lista correcta.
+
+    Se pidió con estas palabras: «al abrir el calendario por primera vez
+    deben estar activados Fabricación, Montaje y Otros», y «no quiero
+    que el filtro se active solamente después de pulsar algún botón».
+  */
+  it('al abrir el calendario están fabricación, montaje y otros', () => {
+    expect(CALENDAR_DEFECTO).toEqual(['fabricacion', 'montaje', 'otro']);
+  });
+
+  // Y que sigan siendo categorías de verdad, no un nombre inventado.
+  it('y las tres son categorías del calendario', () => {
+    for (const k of CALENDAR_DEFECTO) expect(CALENDAR_KINDS).toContain(k);
   });
 
   it('se puede encender material SIN apagar fabricación ni montaje', () => {
@@ -201,12 +215,16 @@ describe('encender y apagar categorías del calendario', () => {
       .toEqual(['fabricacion', 'montaje', 'material']);
   });
 
-  it('y lo mismo con obras, visitas, avisos y notas', () => {
+  it('y lo mismo con obras, visitas y avisos', () => {
     let sel: CalendarKind[] = [...CALENDAR_DEFECTO];
-    for (const k of ['obra', 'material', 'visita', 'aviso', 'otro'] as CalendarKind[]) {
+    // PACK 5 · se recorren las que NO vienen encendidas: desde este pack
+    // «otro» ya está puesta, y pulsarla la apagaría en vez de añadirla.
+    const apagadas = CALENDAR_KINDS.filter((k) => !CALENDAR_DEFECTO.includes(k));
+    for (const k of apagadas) {
       sel = alternarCategoria(sel, k);
       expect(sel).toContain('fabricacion');
       expect(sel).toContain('montaje');
+      expect(sel).toContain('otro');
       expect(sel).toContain(k);
     }
     // Todas a la vez.
@@ -229,7 +247,11 @@ describe('encender y apagar categorías del calendario', () => {
 
   it('se puede quedar solo una categoría', () => {
     let sel: CalendarKind[] = [...CALENDAR_DEFECTO];
+    // PACK 5 · hay que apagar dos, no una: «otro» también arranca
+    // encendida. Lo que se comprueba sigue siendo lo mismo —que se
+    // puede dejar una sola—, no cuántas había al principio.
     sel = alternarCategoria(sel, 'fabricacion');
+    sel = alternarCategoria(sel, 'otro');
     expect(sel).toEqual(['montaje']);
   });
 

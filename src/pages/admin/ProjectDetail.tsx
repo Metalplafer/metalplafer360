@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   Archive, ArchiveRestore, ArrowLeft, Boxes, Building2, CheckCircle2,
-  FileStack, FileText, HardHat, Lightbulb, MapPin, Pencil, RotateCcw, Trash2,
+  FileStack, FileText, HardHat, Lightbulb, MapPin, Pencil, Plus, RotateCcw, Trash2,
   Users, Wand2,
 } from 'lucide-react';
 import { useAsync } from '@/hooks/useAsync';
@@ -35,7 +35,10 @@ import { MaterialNeedButton } from '@/components/shared/MaterialNeedButton';
 import { billing } from '@/services/billing';
 import { listPeople } from '@/services/people';
 import { assignProjectWorkers, listReports, projectHours, projectTeam } from '@/services/partes';
-import { planProject, releasePhase, setPhaseDates, setPhaseWorkers } from '@/services/calendar';
+import {
+  listProjectSpans, planProject, releasePhase, setPhaseDates, setPhaseWorkers,
+} from '@/services/calendar';
+import { PlanificarModal } from '@/components/shared/PlanificarModal';
 import { RangoFechas } from '@/components/shared/RangoFechas';
 import { REPORT_STATUS_SHORT, REPORT_STATUS_TONE } from '@/config/constants';
 import { ORDER_STATUS_SHORT, ORDER_STATUS_TONE, ORDER_TYPE_LABEL } from '@/config/constants';
@@ -71,6 +74,18 @@ export default function ProjectDetail() {
   const personas = useAsync(() => listPeople('worker'), []);
   const partes = useAsync(() => listReports({ projectId: id, pageSize: 50 }), [id, historyKey]);
   const horas = useAsync(() => projectHours(id), [id, historyKey]);
+  /**
+   * PACK 5 · MEJORA 1 · TODOS los tramos del proyecto.
+   *
+   * Depende de «updated_at» del proyecto a propósito: el espejo de la
+   * base de datos toca esa columna cada vez que cambia un tramo, así
+   * que la lista se refresca sola al añadir, mover o quitar uno.
+   */
+  const tramos = useAsync(() => listProjectSpans(id), [id, project.data?.updated_at, historyKey]);
+  /** El tramo que se está editando en la ventana, o la fase a la que añadir uno. */
+  const [planificando, setPlanificando] = useState<
+    { dia: string; inicial?: Parameters<typeof PlanificarModal>[0]['inicial'] } | null
+  >(null);
   const [asignados, setAsignados] = useState<string[]>([]);
   const [editandoEquipo, setEditandoEquipo] = useState(false);
 
@@ -544,24 +559,79 @@ export default function ProjectDetail() {
                 // este tramo desde el calendario. Aquí es donde tiene
                 // que leerse: en el proyecto, no solo en el calendario.
                 const nota = esFab ? p.fab_note : p.mont_note;
+                // PACK 5 · los periodos de ESTA fase, en orden.
+                const misTramos = (tramos.data ?? []).filter((tr) => tr.phase === fase);
                 return (
                   <div key={fase} className="plan-fase">
                     <div className="row-between" style={{ gap: 10, alignItems: 'flex-start' }}>
                       <div style={{ minWidth: 0 }}>
                         <strong>{esFab ? 'Fabricación' : 'Montaje'}</strong>
-                        <div className="muted">
-                          {desde
-                            ? <>
-                                {fmtDate(desde)}
-                                {hasta && hasta !== desde ? ` → ${fmtDate(hasta)}` : ''}
-                              </>
-                            : 'Sin fecha todavía'}
-                        </div>
+                        {/*
+                          PACK 5 · MEJORA 1 · TODOS SUS PERIODOS, uno por
+                          línea, con sus fechas y su observación.
+
+                          Antes aquí había UNA línea con «fab_start →
+                          fab_end». Esas columnas siguen existiendo y
+                          siguen valiendo, pero ahora son el SOBRE de los
+                          tramos: un proyecto que fabrica del 7 al 9 y
+                          del 15 al 17 tiene «fab_start = 7» y
+                          «fab_end = 17», y enseñar eso diría que se
+                          trabaja también el 10, 11, 12… que es
+                          exactamente lo que se pidió no hacer.
+
+                          Mientras hay un solo tramo —que es todo lo que
+                          existía antes de este pack— se lee igual que
+                          siempre. Si no hay ninguno, se vuelve a leer
+                          del espejo: así una fase planificada aparece
+                          aunque los tramos todavía no se hayan
+                          cargado.
+                        */}
+                        {misTramos.length > 0 ? (
+                          <ul className="plan-tramos">
+                            {misTramos.map((tr) => (
+                              <li key={tr.id}>
+                                <span>
+                                  {fmtDate(tr.starts)}
+                                  {tr.ends !== tr.starts ? ` → ${fmtDate(tr.ends)}` : ''}
+                                  {!tr.manual && <span className="faint"> · automático</span>}
+                                </span>
+                                {!locked && (
+                                  <button className="btn btn-ghost btn-sm" disabled={saving}
+                                          aria-label={`Editar el tramo del ${tr.starts}`}
+                                          onClick={() => setPlanificando({
+                                            dia: tr.starts,
+                                            inicial: {
+                                              spanId: tr.id, projectId: id, fase,
+                                              start: tr.starts, end: tr.ends, note: tr.note,
+                                            },
+                                          })}>
+                                    <Pencil />
+                                  </button>
+                                )}
+                                {tr.note && <p className="hint pre">{tr.note}</p>}
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <div className="muted">
+                            {desde
+                              ? <>
+                                  {fmtDate(desde)}
+                                  {hasta && hasta !== desde ? ` → ${fmtDate(hasta)}` : ''}
+                                </>
+                              : 'Sin fecha todavía'}
+                          </div>
+                        )}
                       </div>
                       {aMano && <Badge tone="amber">Fijado a mano</Badge>}
                     </div>
 
-                    {nota && <p className="hint pre" style={{ margin: '6px 0 0' }}>{nota}</p>}
+                    {/* La observación del espejo solo si no hay tramos cargados:
+                        si los hay, cada uno enseña la suya y repetirla
+                        aquí sería decir dos veces lo mismo. */}
+                    {nota && misTramos.length === 0 && (
+                      <p className="hint pre" style={{ margin: '6px 0 0' }}>{nota}</p>
+                    )}
 
                     <div className="row" style={{ gap: 10, marginTop: 8, flexWrap: 'wrap' }}>
                       <label className="row" style={{ gap: 6 }}>
@@ -580,8 +650,34 @@ export default function ProjectDetail() {
                         <strong>{Math.max(1, Math.ceil(Number(horas) / Math.max(gente, 1) / 8)) }</strong>
                         {' '}{Number(horas) > 0 ? 'día(s)' : ''}
                       </span>
-                      {/* FASE 1.1 · Escribir las fechas aquí mismo. */}
-                      {!locked && editandoFechas !== fase && (
+                      {/*
+                        PACK 5 · AÑADIR UN PERIODO MÁS. Reutiliza la
+                        ventana del calendario: añadir, editar y quitar
+                        un tramo ya estaba resuelto ahí, y tener dos
+                        pantallas para lo mismo es tener dos sitios donde
+                        arreglar cada cosa.
+                      */}
+                      {!locked && (
+                        <button className="btn btn-sm" disabled={saving}
+                                onClick={() => setPlanificando({
+                                  dia: desde ?? todayMadrid(),
+                                  inicial: undefined,
+                                })}
+                                aria-label={esFab
+                                  ? 'Añadir un periodo de fabricación'
+                                  : 'Añadir un periodo de montaje'}>
+                          <Plus />Añadir periodo
+                        </button>
+                      )}
+                      {/*
+                        FASE 1.1 · Escribir las fechas aquí mismo. Deja de
+                        ofrecerse cuando la fase tiene VARIOS periodos:
+                        esa vía escribe «un tramo por fase» —es lo que
+                        hacía y es lo que sigue haciendo— y usarla con dos
+                        periodos puestos se llevaría el segundo por
+                        delante sin avisar.
+                      */}
+                      {!locked && editandoFechas !== fase && misTramos.length <= 1 && (
                         <button className="btn btn-sm" disabled={saving}
                                 onClick={() => abrirFechas(fase)}
                                 aria-label={esFab
@@ -589,6 +685,11 @@ export default function ProjectDetail() {
                                   : 'Editar las fechas de montaje'}>
                           <Pencil />Editar fechas
                         </button>
+                      )}
+                      {!locked && misTramos.length > 1 && (
+                        <span className="hint">
+                          Con varios periodos, cada uno se edita en su línea.
+                        </span>
                       )}
                       {aMano && !locked && (
                         <button className="btn btn-sm" disabled={saving}
@@ -631,6 +732,20 @@ export default function ProjectDetail() {
               vuelve a tocar. La fabricación y el montaje se guardan por separado.
             </p>
           </Panel>
+
+          {/*
+            PACK 5 · La ventana de planificar, la MISMA del calendario.
+            Se abre desde el lápiz de un periodo para editarlo, o desde
+            «Añadir periodo» para crear otro sin tocar los que hay.
+          */}
+          {planificando && (
+            <PlanificarModal
+              dia={planificando.dia}
+              inicial={planificando.inicial}
+              onClose={() => setPlanificando(null)}
+              onGuardado={() => { project.reload(); tramos.reload(); setHistoryKey((k) => k + 1); }}
+            />
+          )}
 
           {/*
             QUÉ SE FABRICA.

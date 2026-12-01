@@ -1,4 +1,5 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { AtSign, Send } from 'lucide-react';
 import { useAsync } from '@/hooks/useAsync';
 import { useAuth } from '@/auth/AuthProvider';
@@ -35,6 +36,55 @@ export function CommentsPanel({ owner, reloadKey }: { owner: CommentOwner; reloa
   const candidatos = useAsync(() => mentionCandidates(owner), [key]);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
+
+  /*
+    PACK 5 · MEJORA 4 · BAJAR HASTA EL COMENTARIO DE UNA MENCIÓN.
+
+    La notificación trae «?comentario=…» en la dirección. Aquí se busca
+    ese comentario, se baja hasta él y se destaca unos segundos.
+
+    POR QUÉ UN «useEffect» Y NO HACERLO AL PINTAR: hay que esperar a que
+    los comentarios estén cargados Y en el DOM. Antes de eso el elemento
+    no existe y no hay a dónde bajar.
+
+    «buscado» recuerda si ya se intentó, para no volver a bajar cada vez
+    que algo refresca la lista: si alguien está leyendo el tercer
+    comentario, que la pantalla le salte al de la mención cada diez
+    segundos sería insufrible.
+  */
+  const [params] = useSearchParams();
+  const buscado = params.get('comentario');
+  const [destacado, setDestacado] = useState<string | null>(null);
+  const [perdido, setPerdido] = useState(false);
+  const yaBajado = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!buscado || !comments.data || yaBajado.current === buscado) return;
+    yaBajado.current = buscado;
+
+    const encontrado = comments.data.some((c) => c.id === buscado);
+    if (!encontrado) {
+      setPerdido(true);
+      // Y se suelta lo que estuviera destacado de un aviso anterior: si
+      // se pulsan dos avisos seguidos sin salir de la pantalla, dejar
+      // encendido el comentario del primero señalaría el que no es.
+      setDestacado(null);
+      return;
+    }
+
+    setPerdido(false);
+    setDestacado(buscado);
+    // El salto va en el siguiente cuadro: el artículo acaba de pintarse
+    // y todavía no tiene su sitio en la página.
+    const salto = window.requestAnimationFrame(() => {
+      document.getElementById(`comentario-${buscado}`)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+    // Se destaca unos segundos y se suelta: un resaltado permanente
+    // acabaría pareciendo parte del comentario.
+    const fin = window.setTimeout(() => setDestacado(null), 6000);
+    return () => { window.cancelAnimationFrame(salto); window.clearTimeout(fin); };
+  }, [buscado, comments.data]);
   /**
    * EL «@…» QUE SE ESTÁ ESCRIBIENDO.
    *
@@ -110,13 +160,28 @@ export function CommentsPanel({ owner, reloadKey }: { owner: CommentOwner; reloa
     <section className="panel">
       <div className="panel-head"><h2>Comentarios</h2></div>
       <div className="panel-body stack">
+        {/*
+          PACK 5 · MEJORA 4 · El mensaje controlado de cuando el aviso
+          lleva a un comentario que ya no está. Pasa si se eliminó el
+          elemento del que colgaba, o si quien abre el aviso ya no tiene
+          permiso para ver ese comentario. Se dice y se deja el resto de
+          la pantalla en paz: el sitio sigue ahí.
+        */}
+        {perdido && (
+          <p className="hint" style={{ margin: 0 }}>
+            El comentario del aviso ya no está disponible. Aquí tienes los demás.
+          </p>
+        )}
         {comments.loading && !comments.data ? <Loading />
           : comments.error ? <ErrorBox message={comments.error} onRetry={comments.reload} />
           : !comments.data?.length ? <Empty title="Sin comentarios" />
           : (
             <div className="stack" style={{ gap: 8 }}>
               {comments.data.map((c) => (
-                <article key={c.id} className={`comment${c.author?.role === 'admin' ? ' admin' : ''}`}>
+                <article key={c.id}
+                         id={`comentario-${c.id}`}
+                         className={`comment${c.author?.role === 'admin' ? ' admin' : ''}`
+                           + (destacado === c.id ? ' destacado' : '')}>
                   <header>
                     <strong>{c.author?.full_name ?? 'Sistema'}</strong>
                     <time dateTime={c.created_at}>{fmtDateTime(c.created_at)}</time>

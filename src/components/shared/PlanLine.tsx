@@ -7,6 +7,19 @@ export interface PlanDates {
   mont_start: string | null;
   mont_end: string | null;
   no_assembly?: boolean;
+  /**
+   * PACK 5 · MEJORA 1 · Cuántos periodos tiene cada fase.
+   *
+   * Las cuatro fechas de arriba son el SOBRE de esos periodos: con dos
+   * tramos de fabricación —del 7 al 9 y del 15 al 17— aquí llega «del 7
+   * al 17», y entre medias hay días en los que no se trabaja. Cuando
+   * hay más de uno se dice, porque presentarse un día que no toca es
+   * justo lo que esto evita.
+   *
+   * Lo trae «worker_projects». Si no viene, se lee como antes.
+   */
+  fab_spans?: number | null;
+  mont_spans?: number | null;
 }
 
 /** «Del 02/12 al 03/12», o un solo día si empieza y acaba igual. */
@@ -23,9 +36,15 @@ function tramo(desde: string | null, hasta: string | null) {
  * trabajador: para consultar y priorizar. Desde aquí no se cambia nada;
  * la planificación la mueve administración.
  */
+/** «· 2 periodos», cuando la fase tiene más de uno. */
+function periodos(n: number | null | undefined) {
+  return n && n > 1 ? ` · ${n} periodos` : '';
+}
+
 export function PlanLine({ plan, compact }: { plan: PlanDates; compact?: boolean }) {
   const fab = tramo(plan.fab_start, plan.fab_end);
   const mont = tramo(plan.mont_start, plan.mont_end);
+  const varios = (plan.fab_spans ?? 0) > 1 || (plan.mont_spans ?? 0) > 1;
 
   if (!fab && !mont) {
     return compact
@@ -40,21 +59,28 @@ export function PlanLine({ plan, compact }: { plan: PlanDates; compact?: boolean
     return (
       <span className="plan-compacta">
         <CalendarDays size={15} aria-hidden />
-        {fab ? `Fabricación ${fab}` : ''}
+        {fab ? `Fabricación ${fab}${periodos(plan.fab_spans)}` : ''}
         {fab && mont ? ' · ' : ''}
-        {mont ? `Montaje ${mont}` : ''}
+        {mont ? `Montaje ${mont}${periodos(plan.mont_spans)}` : ''}
       </span>
     );
   }
 
   const hoy = todayMadrid();
   return (
+    <>
+    {varios && (
+      <p className="hint" style={{ margin: '0 0 6px' }}>
+        Este proyecto se trabaja en <strong>varios periodos</strong>, no todos los días
+        seguidos. En tu calendario se ven los días exactos.
+      </p>
+    )}
     <dl className="kv tight">
       {fab && (
         <>
           <dt>Fabricación</dt>
           <dd>
-            {fab}
+            {fab}{periodos(plan.fab_spans)}
             {plan.fab_start && plan.fab_start >= hoy && (
               <div className="faint">Empieza: {dayLabel(plan.fab_start, hoy)}</div>
             )}
@@ -65,7 +91,7 @@ export function PlanLine({ plan, compact }: { plan: PlanDates; compact?: boolean
         <>
           <dt>Montaje</dt>
           <dd>
-            {mont}
+            {mont}{periodos(plan.mont_spans)}
             {plan.mont_start && plan.mont_start >= hoy && (
               <div className="faint">Empieza: {dayLabel(plan.mont_start, hoy)}</div>
             )}
@@ -78,5 +104,6 @@ export function PlanLine({ plan, compact }: { plan: PlanDates; compact?: boolean
         </>
       ) : null}
     </dl>
+    </>
   );
 }

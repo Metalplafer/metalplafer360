@@ -455,8 +455,18 @@ export function coloresCalendario(
  */
 export const CALENDAR_PROYECTOS: CalendarKind[] = ['fabricacion', 'montaje'];
 
-/** Lo que se ve al abrir el calendario, sin tocar nada. */
-export const CALENDAR_DEFECTO: CalendarKind[] = [...CALENDAR_PROYECTOS];
+/**
+ * Lo que se ve al abrir el calendario, sin tocar nada.
+ *
+ * PACK 5 · MEJORA 3 · Y «Otros» también, desde este pack. Era lo único
+ * que había que hacer: el filtro del calendario vive en un «useState»
+ * de la pantalla y arranca valiendo esto, así que no hay ninguna
+ * preferencia guardada que pueda contradecirlo. No hay nada en
+ * «localStorage», nada en la dirección y nada en la base de datos:
+ * se comprobó antes de tocar, porque el encargo preguntaba justamente
+ * por eso. El calendario sigue saliendo igual al recargar.
+ */
+export const CALENDAR_DEFECTO: CalendarKind[] = [...CALENDAR_PROYECTOS, 'otro'];
 
 /**
  * ENCENDER Y APAGAR UNA CATEGORÍA.

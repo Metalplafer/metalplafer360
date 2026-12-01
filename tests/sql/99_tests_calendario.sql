@@ -141,16 +141,40 @@ select test.ok('cal_estimar', 'Y sin fechas anteriores, estima',
 
 \echo '== CALENDARIO · LA VISTA POR TRAMOS'
 
+/*
+  PACK 5 · ESTAS PRUEBAS PREGUNTABAN POR «id» Y AHORA PREGUNTAN POR
+  «project_id». NO ES UN APAÑO: es que esa columna cambió de significado
+  a propósito, y esto lo deja fijado.
+
+  ANTES · «v_calendar_spans.id» era el PROYECTO. Con un solo tramo por
+          fase daba igual: había una fila por proyecto y fase.
+  AHORA · es EL TRAMO. Hacía falta: un proyecto puede tener varios
+          periodos de fabricación, y la pantalla necesita poder
+          arrastrar, abrir y borrar UNO sin tocar los demás. Con el
+          proyecto en «id» los dos tramos llegaban indistinguibles.
+
+  «project_id» sigue estando en la vista y sigue siendo el proyecto, que
+  es lo que estas comprobaciones querían saber de verdad. Y «v_calendar»
+  —la vista por días, que es la de compatibilidad— sigue trayendo el
+  proyecto en «id» sin cambios, como se comprueba tres pruebas más
+  abajo.
+*/
 select test.ok('cal_vista', 'Un tramo de varios días es UNA fila, no una por día',
   (select count(*) = 1 from public.v_calendar_spans
-    where kind = 'montaje' and id = test.id('cal_proy')));
+    where kind = 'montaje' and project_id = test.id('cal_proy')));
 
 select test.ok('cal_vista', 'Con su principio y su final',
   (select starts = date '2026-11-16' and ends = date '2026-11-21'
      from public.v_calendar_spans
-    where kind = 'montaje' and id = test.id('cal_proy')),
+    where kind = 'montaje' and project_id = test.id('cal_proy')),
   (select format('%s → %s', starts, ends) from public.v_calendar_spans
-    where kind = 'montaje' and id = test.id('cal_proy')));
+    where kind = 'montaje' and project_id = test.id('cal_proy')));
+
+-- Y lo que acaba de cambiar, dicho en una prueba: «id» ES EL TRAMO.
+select test.ok('cal_vista', 'Y «id» es el tramo, no el proyecto',
+  (select id <> project_id and id in (select span_id from public.planned_spans)
+     from public.v_calendar_spans
+    where kind = 'montaje' and project_id = test.id('cal_proy')));
 
 select test.ok('cal_vista', 'La misma vista de siempre lo sigue dando por días',
   (select count(*) = 6 from public.v_calendar
@@ -160,7 +184,7 @@ select test.ok('cal_vista', 'La misma vista de siempre lo sigue dando por días'
 
 select test.ok('cal_vista', 'Las dos fases del mismo proyecto son dos tramos distintos',
   (select count(*) = 2 from public.v_calendar_spans
-    where id = test.id('cal_proy') and kind in ('fabricacion', 'montaje')));
+    where project_id = test.id('cal_proy') and kind in ('fabricacion', 'montaje')));
 
 -- Lo que dura un día viene con principio y final iguales: así la
 -- pantalla no necesita dos caminos.
@@ -174,20 +198,46 @@ select test.ok('cal_vista', 'Lo de un solo día trae principio y final iguales',
 -- Y LO QUE NO PUEDE CAMBIAR: que las dos vistas cuenten lo mismo.
 select test.ok('cal_vista', 'Todo día que enseña la vista de siempre cae dentro de su tramo',
   not exists (
+    -- PACK 5 · se unen por PROYECTO y fase, no por «id»: en
+    -- «v_calendar» el «id» es el proyecto y en «v_calendar_spans» ya es
+    -- el tramo, así que unirlas por «id» no encontraría nada. Para las
+    -- filas que no son de un proyecto —visitas, avisos, material,
+    -- eventos— las dos vistas siguen trayendo el mismo «id».
+    --
+    -- Y se pregunta «¿hay ALGÚN tramo que lo contenga?» en vez de unir
+    -- fila a fila: un proyecto puede tener dos periodos de fabricación,
+    -- y «v_calendar» no dice de cuál de los dos es cada día. Lo que hay
+    -- que garantizar es que ningún día sale de todos ellos.
     select 1 from public.v_calendar c
-     join public.v_calendar_spans s on s.kind = c.kind and s.id = c.id
-    where c.date < s.starts or c.date > s.ends),
+     where not exists (
+       select 1 from public.v_calendar_spans s
+        where s.kind = c.kind
+          and (case when s.project_id is null
+                    then s.id = c.id
+                    else s.project_id = c.project_id end)
+          and c.date between s.starts and s.ends)),
   (select string_agg(c.kind || ' ' || c.date, ' | ')
      from public.v_calendar c
-     join public.v_calendar_spans s on s.kind = c.kind and s.id = c.id
-    where c.date < s.starts or c.date > s.ends));
+    where not exists (
+      select 1 from public.v_calendar_spans s
+       where s.kind = c.kind
+         and (case when s.project_id is null
+                   then s.id = c.id
+                   else s.project_id = c.project_id end)
+         and c.date between s.starts and s.ends)));
 
-select test.ok('cal_vista', 'Y no hay tramos de más ni de menos',
-  (select count(distinct (kind, id)) from public.v_calendar_spans)
-    = (select count(distinct (kind, id)) from public.v_calendar),
-  format('tramos %s · dia a dia %s',
-         (select count(distinct (kind, id)) from public.v_calendar_spans),
-         (select count(distinct (kind, id)) from public.v_calendar)));
+-- Y al revés: ningún tramo se queda sin días en la vista de siempre.
+-- «manual or is_working_day» puede dejar un tramo automático sin días
+-- si cayera entero en festivo, así que se exige solo de los de a mano.
+select test.ok('cal_vista', 'Y ningún tramo puesto a mano se queda sin pintar',
+  not exists (
+    select 1 from public.v_calendar_spans s
+     where s.kind in ('fabricacion', 'montaje')
+       and s.status = 'Colocado a mano'
+       and not exists (
+         select 1 from public.v_calendar c
+          where c.kind = s.kind and c.project_id = s.project_id
+            and c.date between s.starts and s.ends)));
 
 
 \echo '== CALENDARIO · LOS PERMISOS NO CAMBIAN'

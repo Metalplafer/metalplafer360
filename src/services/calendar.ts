@@ -1,6 +1,6 @@
 import { supabase, unwrap } from '@/lib/supabase';
 import { Aviso } from '@/lib/errors';
-import type { CalendarEvent, CalendarKind, CalendarSpan } from '@/types/db';
+import type { CalendarKind, CalendarSpan, ProjectSpan } from '@/types/db';
 
 /**
  * EL CALENDARIO, POR TRAMOS: una fila por periodo, con su principio y su
@@ -78,25 +78,45 @@ export async function moveOrder(orderId: string, date: string) {
  * cálculo automático se la vuelve a tocar. Es a propósito.
  */
 export async function moveCalendarItem(
-  e: Pick<CalendarEvent, 'kind' | 'id' | 'project_id' | 'title' | 'detail'>, date: string,
+  e: Pick<CalendarSpan, 'kind' | 'id' | 'project_id' | 'title' | 'detail' | 'starts' | 'ends'>,
+  date: string,
 ) {
   if (e.kind === 'fabricacion' || e.kind === 'montaje') {
-    if (!e.project_id) throw new Aviso('Este evento no está ligado a un proyecto.');
+    /*
+      PACK 5 · MEJORA 1 · SE MUEVE EL TRAMO, NO LA FASE.
 
-    // LA FASE QUE SE MUEVE ES «e.kind», no la que caiga. Se manda la del
-    // evento que se ha arrastrado de verdad, y después se comprueba que
-    // la fecha que ha quedado guardada es ESA fase y ESE día.
-    const p = unwrap(await supabase.rpc('move_project_phase', {
-      p_project: e.project_id, p_phase: e.kind, p_start: date,
-    })) as { fab_start: string | null; mont_start: string | null } | null;
+      Antes esto llamaba a «move_project_phase» con el proyecto y la
+      fase, porque una fase tenía UN periodo y moverla era moverlo. Con
+      varios periodos eso ya no quiere decir nada: habría que elegir
+      cuál, y la pantalla sí sabe cuál porque es el que se ha
+      arrastrado.
 
-    const guardado = e.kind === 'fabricacion' ? p?.fab_start : p?.mont_start;
-    if (!p || guardado !== date) throw new Aviso(NO_GUARDADO);
+      «e.id» es el identificador DEL TRAMO desde este pack: lo trae
+      «v_calendar_spans». La duración la conserva el servidor.
+    */
+    const s = unwrap(await supabase.rpc('move_project_span', {
+      p_span: e.id, p_start: date,
+    })) as { starts: string | null } | null;
+
+    if (!s || s.starts !== date) throw new Aviso(NO_GUARDADO);
     return;
   }
   if (e.kind === 'otro') {
+    /*
+      PACK 5 · MEJORA 2 · arrastrar un evento de varios días lo mueve
+      ENTERO, conservando lo que dura. Si solo se cambiara el día de
+      inicio, un evento de tres días se quedaría de uno al arrastrarlo.
+    */
+    const dias = Math.round(
+      (Date.parse(`${e.ends}T00:00:00Z`) - Date.parse(`${e.starts}T00:00:00Z`)) / 86400000,
+    );
+    const fin = new Date(`${date}T00:00:00Z`);
+    fin.setUTCDate(fin.getUTCDate() + Math.max(dias, 0));
+    const hasta = fin.toISOString().slice(0, 10);
+
     const n = unwrap(await supabase.rpc('save_calendar_note', {
-      p_id: e.id, p_day: date, p_title: e.title, p_detail: e.detail, p_project: e.project_id,
+      p_id: e.id, p_day: date, p_title: e.title, p_detail: e.detail,
+      p_project: e.project_id, p_end_day: hasta === date ? null : hasta,
     })) as { day: string | null } | null;
 
     if (!n || n.day !== date) throw new Aviso(NO_GUARDADO);
@@ -183,6 +203,11 @@ export async function clearNonWorkingDay(day: string) {
 export async function saveCalendarNote(input: {
   id?: string | null; day: string; title: string; detail?: string | null;
   projectId?: string | null;
+  /**
+   * PACK 5 · MEJORA 2 · El último día del evento. Sin esto —o igual al
+   * primero— el evento dura un día, como todos los de antes.
+   */
+  endDay?: string | null;
 }) {
   return unwrap(await supabase.rpc('save_calendar_note', {
     p_id: input.id ?? null,
@@ -190,6 +215,7 @@ export async function saveCalendarNote(input: {
     p_title: input.title,
     p_detail: input.detail ?? null,
     p_project: input.projectId ?? null,
+    p_end_day: input.endDay && input.endDay !== input.day ? input.endDay : null,
   }));
 }
 
@@ -217,4 +243,71 @@ export async function movePhaseDates(
   const guardado = phase === 'fabricacion' ? p?.fab_start : p?.mont_start;
   if (!p || guardado !== start) throw new Aviso(NO_GUARDADO);
   return p;
+}
+
+
+// ---------------------------------------------------------------------
+// PACK 5 · MEJORA 1 · LOS TRAMOS DE UN PROYECTO
+//
+// «setPhaseDates» y «movePhaseDates» siguen arriba y siguen valiendo:
+// dejan la fase con UN tramo, que es lo que hacían. Lo de aquí abajo es
+// lo nuevo: añadir un tramo sin tocar los que ya hay, y editar o quitar
+// uno sin tocar los demás.
+// ---------------------------------------------------------------------
+
+/** Todos los tramos de un proyecto, los de fabricación y los de montaje. */
+export async function listProjectSpans(projectId: string) {
+  return unwrap(
+    await supabase.from('project_spans').select('*')
+      .eq('project_id', projectId)
+      .order('phase').order('starts'),
+  ) as ProjectSpan[];
+}
+
+/**
+ * AÑADIR UN TRAMO. No toca los que el proyecto ya tenga.
+ *
+ * Sin fecha de final, la calcula el servidor con las horas y la gente de
+ * la fase, igual que al arrastrar.
+ *
+ * Si se solapa con otro tramo de la misma fase y el mismo proyecto, la
+ * base de datos lo rechaza diciendo con qué: eso se decidió así porque
+ * un solape es casi siempre un despiste al escribir las fechas.
+ */
+export async function addProjectSpan(
+  projectId: string, phase: 'fabricacion' | 'montaje',
+  starts: string, ends: string | null = null, note: string | null = null,
+) {
+  const s = unwrap(await supabase.rpc('add_project_span', {
+    p_project: projectId, p_phase: phase,
+    p_starts: starts, p_ends: ends, p_note: note,
+  })) as ProjectSpan | null;
+
+  if (!s || s.starts !== starts) throw new Aviso(NO_GUARDADO);
+  return s;
+}
+
+/**
+ * EDITAR UN TRAMO: sus fechas, su observación o su proyecto.
+ *
+ * Cambiar el proyecto es lo que antes hacía «movePhaseDates», y aquí
+ * sale gratis: es una columna más del mismo tramo, así que no puede
+ * quedarse a medias.
+ */
+export async function updateProjectSpan(
+  spanId: string, projectId: string,
+  starts: string, ends: string, note: string | null = null,
+) {
+  const s = unwrap(await supabase.rpc('update_project_span', {
+    p_span: spanId, p_project: projectId,
+    p_starts: starts, p_ends: ends, p_note: note,
+  })) as ProjectSpan | null;
+
+  if (!s || s.starts !== starts || s.ends !== ends) throw new Aviso(NO_GUARDADO);
+  return s;
+}
+
+/** Quitar UN tramo. Los demás del mismo proyecto se quedan como están. */
+export async function deleteProjectSpan(spanId: string) {
+  return unwrap(await supabase.rpc('delete_project_span', { p_span: spanId }));
 }

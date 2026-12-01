@@ -605,6 +605,15 @@ export interface NotificationRow {
   ficha_id: string | null;
   /** PACK 3 · El proyecto que lo generó (por ejemplo, su material retrasado). */
   project_id: string | null;
+  /** PACK 5 · La obra, que también admite comentarios y menciones. */
+  work_id: string | null;
+  /**
+   * PACK 5 · MEJORA 4 · El comentario en el que te han mencionado. Es lo
+   * que permite bajar hasta él y destacarlo en vez de abrir el elemento
+   * y dejarte buscando. Vacío si el aviso no viene de un comentario, o
+   * si ese comentario ya no existe.
+   */
+  comment_id: string | null;
   read_at: string | null;
   created_at: string;
 }
@@ -847,6 +856,34 @@ export interface CalendarSpan extends Omit<CalendarEvent, 'date'> {
   ends: string;
 }
 
+/**
+ * PACK 5 · MEJORA 1 · UN PERIODO PLANIFICADO DE UN PROYECTO.
+ *
+ * Un proyecto puede tener VARIOS de fabricación y varios de montaje, y
+ * los días no tienen por qué ir seguidos: fabricar del 7 al 9 y del 15
+ * al 17 son dos tramos con un hueco de verdad en medio.
+ *
+ * ES LA FUENTE DE VERDAD de la planificación. Las columnas
+ * «fab_start/fab_end/mont_start/mont_end» de un proyecto siguen
+ * existiendo, pero son un ESPEJO: el sobre de estos tramos —primer
+ * inicio y último final—, que la base de datos mantiene sola. Sirven
+ * para ordenar proyectos y para la barra de una obra; para saber qué
+ * días se trabaja de verdad, estos tramos.
+ */
+export interface ProjectSpan {
+  id: string;
+  project_id: string;
+  phase: 'fabricacion' | 'montaje';
+  starts: string;
+  ends: string;
+  /** La observación DE ESTE TRAMO, no la del proyecto. */
+  note: string | null;
+  /** Lo puso una persona (true) o la planificación automática (false). */
+  manual: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
 // =====================================================================
 // BLOQUE 1 · Proyectos, trabajadores asignados y partes de trabajo
 // =====================================================================
@@ -882,6 +919,14 @@ export interface WorkerProject {
   mont_workers: number;
   /** La primera fecha que le afecta. Sirve para ordenar. */
   proximo: string | null;
+  /**
+   * PACK 5 · MEJORA 1 · Cuántos periodos tiene cada fase. Más de uno
+   * quiere decir que entre la primera fecha y la última hay días sin
+   * trabajo, y la pantalla lo dice en vez de dar a entender que son
+   * todos seguidos.
+   */
+  fab_spans: number | null;
+  mont_spans: number | null;
 }
 
 export interface ProjectTeamRow {

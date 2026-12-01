@@ -246,11 +246,19 @@ try {
 
   check('Administración crea un evento «Otro» desde el calendario',
     db.calendar_notes.some((n) => n.title === 'Revisión de la plegadora' && n.day === MARTES));
-  // «Otros» no está encendido al abrir: se enciende para verlo. Desde
-  // la MEJORA 4.3 encenderlo no apaga fabricación ni montaje.
-  await page.locator('.cal-legend-item:has-text("Otros")').click();
-  await page.waitForTimeout(700);
-  check('Y aparece en la rejilla al encender «Otros»',
+  /*
+    PACK 5 · MEJORA 3 · AQUÍ HABÍA UN CLIC Y YA NO HACE FALTA.
+
+    Decía: «"Otros" no está encendido al abrir: se enciende para verlo».
+    Eso dejó de ser verdad en este pack: «Otros» viene marcado desde la
+    primera carga, que es lo que se pidió. El clic ahora lo APAGARÍA y
+    la comprobación de abajo fallaría… diciendo justo lo contrario de lo
+    que pasa.
+
+    Lo que se comprueba sigue siendo lo mismo —que el evento se ve en la
+    rejilla—, y además se deja fijado que se ve SIN tocar el filtro.
+  */
+  check('Y aparece en la rejilla sin tener que encender «Otros»',
     (await page.locator('.cal-grid').innerText()).includes('Revisión de la plegadora'));
 
   // ================== EL MARGEN ========================================

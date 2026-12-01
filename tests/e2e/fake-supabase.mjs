@@ -191,6 +191,11 @@ function crearDbBase(seed = {}) {
     // horas no se pueden contar dos veces.
     work_report_workers: [],
     non_working_days: [], calendar_notes: [],
+    // PACK 5 · MEJORA 1 · LOS TRAMOS de cada proyecto: varios de
+    // fabricación y varios de montaje, con huecos en medio. Es la
+    // fuente de verdad; las columnas «fab_start/fab_end/…» de un
+    // proyecto son su espejo, igual que en la base de datos de verdad.
+    project_spans: [],
     works: [], work_extras: [],
     materials: [], material_requests: [], payments: [],
     // LAS PIEZAS de un proyecto. Un proyecto SIN filas aquí enseña sus
@@ -259,6 +264,41 @@ export function createDb(seed = {}) {
     // MEJORA 3 · Nada nace preparado, igual que en la base de datos.
     prepared: m.prepared ?? false,
   }));
+
+  /*
+    PACK 5 · LAS FECHAS DE LOS PROYECTOS DEL JUEGO DE DATOS SE ADOPTAN
+    COMO TRAMOS, igual que hace el disparador «zzy_projects_adopta_fechas»
+    en la base de datos de verdad.
+
+    Sin esto, un proyecto sembrado con «fab_start» no saldría en el
+    calendario —que lee los tramos— y todas las pruebas que ya existían
+    empezarían a fallar sin que nada esté mal.
+
+    Los tramos que la propia prueba siembre en «project_spans» se
+    respetan: solo se adopta la fase que no tenga ninguno.
+  */
+  let n = 0;
+  for (const p of db.projects) {
+    for (const [fase, pre] of [['fabricacion', 'fab'], ['montaje', 'mont']]) {
+      const desde = p[`${pre}_start`];
+      if (!desde) continue;
+      if (db.project_spans.some((s) => s.project_id === p.id && s.phase === fase)) continue;
+      n += 1;
+      db.project_spans.push({
+        id: `span-seed-${n}`,
+        project_id: p.id,
+        phase: fase,
+        starts: desde,
+        ends: p[`${pre}_end`] ?? desde,
+        note: p[`${pre}_note`] ?? null,
+        manual: Boolean(p[`${pre}_manual`]),
+        created_by: null,
+        is_demo: Boolean(p.is_demo),
+        created_at: p.created_at ?? new Date().toISOString(),
+        updated_at: p.updated_at ?? new Date().toISOString(),
+      });
+    }
+  }
   return db;
 }
 
@@ -600,6 +640,135 @@ export async function stubSupabase(context, {
       entity_type: entityType, entity_id: null, entity_code: entityCode, summary, details: {},
     });
   };
+
+  /**
+   * PACK 5 · EL ESPEJO. Recalcula las cuatro columnas de fechas de un
+   * proyecto a partir de sus tramos: el sobre —primer inicio, último
+   * final—, si hay alguno a mano, y la observación del primero.
+   *
+   * Es lo mismo que hace «sync_project_spans» en la base de datos, y
+   * está aquí por el mismo motivo que todo este archivo: que la prueba
+   * del navegador compruebe el comportamiento de verdad.
+   */
+  const espejoTramos = (projectId) => {
+    const p = db.projects.find((x) => x.id === projectId);
+    if (!p) return;
+    for (const [fase, pre] of [['fabricacion', 'fab'], ['montaje', 'mont']]) {
+      const suyos = db.project_spans
+        .filter((s) => s.project_id === projectId && s.phase === fase)
+        .sort((a2, b2) => a2.starts.localeCompare(b2.starts));
+      p[`${pre}_start`] = suyos.length ? suyos[0].starts : null;
+      p[`${pre}_end`] = suyos.length ? suyos.reduce((m, s) => (s.ends > m ? s.ends : m), suyos[0].ends) : null;
+      p[`${pre}_manual`] = suyos.some((s) => s.manual);
+      p[`${pre}_note`] = suyos.length ? suyos[0].note ?? null : null;
+    }
+    p.updated_at = new Date().toISOString();
+  };
+
+  /**
+   * PACK 5 · LO MISMO QUE EL DISPARADOR «zzy_projects_adopta_fechas».
+   *
+   * Hay funciones de siempre —la planificación automática, escribir las
+   * fechas a mano, arrastrar una fase, cambiar la gente— que escriben
+   * las columnas del proyecto. En la base de datos un disparador las
+   * convierte en tramos; aquí hace falta lo mismo, porque si no, lo que
+   * escriben no llegaría al calendario, que lee los tramos.
+   *
+   * La regla es la misma y va en un solo sentido:
+   *   · fecha y la fase sin tramos → se crea uno;
+   *   · fecha en nulo              → se quitan los de esa fase;
+   *   · fecha y la fase CON tramos → no se toca nada, y el espejo
+   *                                  vuelve a ser el sobre de los tramos.
+   */
+  const adoptarFechas = (projectId) => {
+    const p = db.projects.find((x) => x.id === projectId);
+    if (!p) return;
+    for (const [fase, pre] of [['fabricacion', 'fab'], ['montaje', 'mont']]) {
+      const desde = p[`${pre}_start`];
+      const tiene = db.project_spans.some(
+        (s) => s.project_id === p.id && s.phase === fase);
+      if (!desde) {
+        if (tiene) {
+          db.project_spans = db.project_spans.filter(
+            (s) => !(s.project_id === p.id && s.phase === fase));
+        }
+      } else if (!tiene) {
+        db.project_spans.push({
+          id: `span-${Math.random().toString(36).slice(2, 8)}`,
+          project_id: p.id, phase: fase, starts: desde,
+          ends: p[`${pre}_end`] ?? desde, note: p[`${pre}_note`] ?? null,
+          manual: Boolean(p[`${pre}_manual`]), created_by: null,
+          is_demo: Boolean(p.is_demo),
+          created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+        });
+      }
+    }
+    espejoTramos(p.id);
+  };
+
+  /**
+   * PACK 5 · DEJAR LA FASE CON UN SOLO TRAMO, el de sus columnas.
+   *
+   * Es lo que hacen en la base de datos «set_phase_dates»,
+   * «move_project_phase», «plan_project» y «set_phase_workers»: siguen
+   * siendo funciones de «un tramo por fase», que es lo que eran. Aquí se
+   * reproduce igual, leyendo las columnas que esas funciones acaban de
+   * escribir y dejando después el espejo al día.
+   *
+   * Con «soloAuto» se respetan los tramos puestos a mano, que es lo que
+   * hace la planificación automática.
+   */
+  const tramoDesdeColumnas = (projectId, fase, { soloAuto = false, sinEspejo = false } = {}) => {
+    const p = db.projects.find((x) => x.id === projectId);
+    if (!p) return;
+    const pre = fase === 'fabricacion' ? 'fab' : 'mont';
+    db.project_spans = db.project_spans.filter(
+      (s) => !(s.project_id === projectId && s.phase === fase && (!soloAuto || !s.manual)));
+    if (p[`${pre}_start`]) {
+      db.project_spans.push({
+        id: `span-${Math.random().toString(36).slice(2, 8)}`,
+        project_id: projectId, phase: fase,
+        starts: p[`${pre}_start`], ends: p[`${pre}_end`] ?? p[`${pre}_start`],
+        note: p[`${pre}_note`] ?? null, manual: Boolean(p[`${pre}_manual`]),
+        created_by: actor()?.id ?? null, is_demo: Boolean(p.is_demo),
+        created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+      });
+    }
+    /*
+      «sinEspejo» hace falta cuando se convierten LAS DOS FASES seguidas:
+      el espejo recalcula las cuatro columnas a partir de los tramos, así
+      que si se llamara después de la primera fase, borraría las columnas
+      de la segunda —que todavía no tiene tramo— y la segunda vuelta no
+      encontraría nada que convertir. Se convierten las dos y se refleja
+      una vez.
+    */
+    if (!sinEspejo) espejoTramos(projectId);
+  };
+
+  /**
+   * PACK 5 · ADOPCIÓN PEREZOSA, ANTES DE LEER.
+   *
+   * Muchas pruebas que ya existían escriben las fechas de un proyecto
+   * directamente en «db.projects[0].fab_start = …», DESPUÉS de haber
+   * construido la base. Eso no pasa por ninguna función, así que no hay
+   * manera de convertirlo en tramos en el momento de escribirlo.
+   *
+   * La base de datos de verdad lo resuelve con un disparador, que se
+   * dispara sí o sí. Aquí se resuelve adoptando justo antes de leer: el
+   * resultado es el mismo y ninguna de esas pruebas se tiene que tocar.
+   */
+  const adoptarTodo = () => { db.projects.forEach((p) => adoptarFechas(p.id)); };
+
+  /** ¿Pisa algún otro tramo de la misma fase y el mismo proyecto? */
+  const solapa = (projectId, phase, starts, ends, exceptoId) => db.project_spans.some(
+    (s) => s.project_id === projectId && s.phase === phase && s.id !== exceptoId
+      && s.starts <= ends && s.ends >= starts,
+  );
+
+  /** Los tramos de una fase, en orden. */
+  const tramosDe = (projectId, phase) => db.project_spans
+    .filter((s) => s.project_id === projectId && s.phase === phase)
+    .sort((a2, b2) => a2.starts.localeCompare(b2.starts));
 
   const avisar = (userId, kind, title, body, orderId) => {
     if (!userId || userId === actor().id) return;
@@ -1866,6 +2035,11 @@ export async function stubSupabase(context, {
           pr.mont_end = finDeTramo(pr.mont_start, dias);
         }
       }
+      // PACK 5 · lo que acaba de escribir en las columnas se convierte
+      // en tramos automáticos, respetando los puestos a mano.
+      tramoDesdeColumnas(pr.id, 'fabricacion', { soloAuto: true, sinEspejo: true });
+      tramoDesdeColumnas(pr.id, 'montaje', { soloAuto: true, sinEspejo: true });
+      espejoTramos(pr.id);
       registrar(`${actorName()} planificó ${pr.code}`, pr.code, 'projects');
       return json(pr);
     }
@@ -1897,6 +2071,7 @@ export async function stubSupabase(context, {
             esFab ? pr.fab_workers : pr.mont_workers), 1));
       if (esFab) { pr.fab_start = inicio; pr.fab_end = fin; pr.fab_manual = true; }
       else { pr.mont_start = inicio; pr.mont_end = fin; pr.mont_manual = true; }
+      tramoDesdeColumnas(pr.id, fase);
       registrar(`${actorName()} movió a mano ${esFab ? 'la fabricación' : 'el montaje'} `
         + `de ${pr.code}: ${antes ?? 'sin fecha'} → ${inicio}`, pr.code, 'projects');
       return json(pr);
@@ -1943,6 +2118,9 @@ export async function stubSupabase(context, {
         }
       }
       pr.updated_at = new Date().toISOString();
+      // PACK 5 · sigue siendo «un tramo por fase»: deja la fase con uno
+      // solo, o sin ninguno si se han quitado las fechas.
+      tramoDesdeColumnas(pr.id, fase);
       registrar(`${actorName()} cambió a mano las fechas de `
         + `${esFab ? 'la fabricación' : 'el montaje'} de ${pr.code}: `
         + `${antes ?? 'sin fecha'} ⟶ ${inicio ?? 'sin fecha'}`, pr.code, 'projects');
@@ -1983,6 +2161,9 @@ export async function stubSupabase(context, {
         destino.mont_manual = true; destino.mont_note = nota;
       }
       destino.updated_at = new Date().toISOString();
+      // PACK 5 · los dos proyectos: el que pierde el tramo y el que lo gana.
+      if (origen && origen.id !== destino.id) tramoDesdeColumnas(origen.id, fase);
+      tramoDesdeColumnas(destino.id, fase);
       return json(destino);
     }
 
@@ -2071,7 +2252,11 @@ export async function stubSupabase(context, {
       if (soloAdmin()) return fail('No tienes permisos para realizar esta acción.', '42501');
       const pr = db.projects.find((x) => x.id === body()?.p_project);
       if (!pr) return fail('No se encuentra el proyecto', 'P0002');
-      if (body()?.p_phase === 'fabricacion') pr.fab_manual = false; else pr.mont_manual = false;
+      // PACK 5 · «manual» vive en cada tramo y la columna es su espejo.
+      db.project_spans
+        .filter((s) => s.project_id === pr.id && s.phase === body()?.p_phase)
+        .forEach((s) => { s.manual = false; });
+      espejoTramos(pr.id);
       return json(pr);
     }
 
@@ -2094,6 +2279,10 @@ export async function stubSupabase(context, {
             Math.max(diasDeTrabajo(pr.budget_hours_mont, n), 1));
         }
       }
+      // PACK 5 · reajusta el tramo de esa fase con la duración nueva.
+      // Igual que la de verdad: toca EL PRIMERO, que es el que marcaba
+      // el inicio de la fase.
+      tramoDesdeColumnas(pr.id, body()?.p_phase === 'fabricacion' ? 'fabricacion' : 'montaje');
       return json(pr);
     }
 
@@ -2118,24 +2307,143 @@ export async function stubSupabase(context, {
       return json(null);
     }
 
+    /* =================================================================
+       PACK 5 · MEJORA 1 · LAS CUATRO OPERACIONES SOBRE UN TRAMO.
+
+       Se comportan como las de la base de datos en lo que importa para
+       las pruebas: solo administración, nada de solapes dentro de la
+       misma fase, el final nunca antes del inicio, y el espejo al día
+       después de cada cambio.
+       ================================================================= */
+
+    if (path === '/rest/v1/rpc/add_project_span') {
+      if (soloAdmin()) return fail('No tienes permisos para realizar esta acción.', '42501');
+      const pr = db.projects.find((x) => x.id === body()?.p_project);
+      if (!pr) return fail('No se encuentra el proyecto', 'P0002');
+      if (pr.archived_at) return fail('El proyecto está archivado');
+      const fase = body()?.p_phase;
+      if (!['fabricacion', 'montaje'].includes(fase)) return fail(`Fase desconocida: ${fase}`);
+      const desde = body()?.p_starts;
+      if (!desde) return fail('Hace falta una fecha de inicio');
+      if (body()?.p_ends && body().p_ends < desde) {
+        return fail('El final no puede ser anterior al inicio');
+      }
+      const dias = Math.max(diasDeTrabajo(
+        fase === 'fabricacion' ? pr.budget_hours_fab : pr.budget_hours_mont,
+        fase === 'fabricacion' ? pr.fab_workers : pr.mont_workers,
+      ), 1);
+      const hasta = body()?.p_ends ?? finDeTramo(desde, dias);
+      if (solapa(pr.id, fase, desde, hasta, null)) {
+        const ch = tramosDe(pr.id, fase).find((s) => s.starts <= hasta && s.ends >= desde);
+        return fail(`Ese proyecto ya tiene ${fase === 'fabricacion' ? 'fabricación' : 'montaje'} `
+          + `del ${ch.starts} al ${ch.ends}. Cambia las fechas o edita el tramo que ya existe.`,
+          '23P01');
+      }
+      const s = {
+        id: `span-${Math.random().toString(36).slice(2, 8)}`,
+        project_id: pr.id, phase: fase, starts: desde, ends: hasta,
+        note: (body()?.p_note ?? '').trim() || null,
+        manual: true, created_by: actor().id, is_demo: Boolean(pr.is_demo),
+        created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+      };
+      db.project_spans.push(s);
+      espejoTramos(pr.id);
+      registrar(`${actorName()} añadió un tramo de `
+        + `${fase === 'fabricacion' ? 'fabricación' : 'montaje'} a ${pr.code}: ${desde}`,
+        pr.code, 'projects');
+      return json(s);
+    }
+
+    if (path === '/rest/v1/rpc/update_project_span') {
+      if (soloAdmin()) return fail('No tienes permisos para realizar esta acción.', '42501');
+      const s = db.project_spans.find((x) => x.id === body()?.p_span);
+      if (!s) return fail('No se encuentra ese tramo', 'P0002');
+      const desde = body()?.p_starts;
+      const hasta = body()?.p_ends;
+      if (!desde || !hasta) return fail('Hacen falta las dos fechas');
+      if (hasta < desde) return fail('El final no puede ser anterior al inicio');
+      const pr = db.projects.find((x) => x.id === (body()?.p_project ?? s.project_id));
+      if (!pr) return fail('No se encuentra el proyecto', 'P0002');
+      if (solapa(pr.id, s.phase, desde, hasta, s.id)) {
+        const ch = tramosDe(pr.id, s.phase)
+          .find((o) => o.id !== s.id && o.starts <= hasta && o.ends >= desde);
+        return fail(`Ese proyecto ya tiene ${s.phase === 'fabricacion' ? 'fabricación' : 'montaje'} `
+          + `del ${ch.starts} al ${ch.ends}. Cambia las fechas o edita el tramo que ya existe.`,
+          '23P01');
+      }
+      const antes = s.project_id;
+      Object.assign(s, {
+        project_id: pr.id, starts: desde, ends: hasta,
+        note: (body()?.p_note ?? '').trim() || null,
+        manual: true, updated_at: new Date().toISOString(),
+      });
+      espejoTramos(antes);
+      if (antes !== pr.id) espejoTramos(pr.id);
+      registrar(`${actorName()} cambió un tramo de ${pr.code}: ${desde} → ${hasta}`,
+        pr.code, 'projects');
+      return json(s);
+    }
+
+    if (path === '/rest/v1/rpc/delete_project_span') {
+      if (soloAdmin()) return fail('No tienes permisos para realizar esta acción.', '42501');
+      const s = db.project_spans.find((x) => x.id === body()?.p_span);
+      if (!s) return fail('No se encuentra ese tramo', 'P0002');
+      const pr = db.projects.find((x) => x.id === s.project_id);
+      db.project_spans = db.project_spans.filter((x) => x.id !== s.id);
+      espejoTramos(s.project_id);
+      registrar(`${actorName()} quitó un tramo de ${pr?.code ?? 'un proyecto'}: `
+        + `${s.starts} → ${s.ends}`, pr?.code ?? null, 'projects');
+      return json(null);
+    }
+
+    if (path === '/rest/v1/rpc/move_project_span') {
+      if (soloAdmin()) return fail('No tienes permisos para realizar esta acción.', '42501');
+      if (!body()?.p_start) return fail('Hace falta una fecha');
+      const s = db.project_spans.find((x) => x.id === body()?.p_span);
+      if (!s) return fail('No se encuentra ese tramo', 'P0002');
+      const pr = db.projects.find((x) => x.id === s.project_id);
+      // Conserva la duración, como «moved_span_end».
+      const largo = Math.round(
+        (Date.parse(`${s.ends}T00:00:00Z`) - Date.parse(`${s.starts}T00:00:00Z`)) / 86400000,
+      );
+      const fin = new Date(`${body().p_start}T00:00:00Z`);
+      fin.setUTCDate(fin.getUTCDate() + Math.max(largo, 0));
+      const antes = s.starts;
+      Object.assign(s, {
+        starts: body().p_start, ends: fin.toISOString().slice(0, 10),
+        manual: true, updated_at: new Date().toISOString(),
+      });
+      espejoTramos(s.project_id);
+      registrar(`${actorName()} movió a mano un tramo de ${pr?.code ?? 'un proyecto'}: `
+        + `${antes} → ${s.starts}`, pr?.code ?? null, 'projects');
+      return json(s);
+    }
+
     if (path === '/rest/v1/rpc/save_calendar_note') {
       if (soloAdmin()) return fail('No tienes permisos para realizar esta acción.', '42501');
       const titulo = (body()?.p_title ?? '').trim();
       if (!titulo) return fail('Escribe de qué se trata');
       if (!body()?.p_day) return fail('Hace falta una fecha');
+      // PACK 5 · MEJORA 2 · el último día, si lo hay. Igual al primero
+      // se guarda como nulo: un evento de un día no tiene final.
+      const hasta = body()?.p_end_day ?? null;
+      if (hasta && hasta < body().p_day) {
+        return fail('El final no puede ser anterior al inicio');
+      }
+      const finReal = hasta && hasta !== body().p_day ? hasta : null;
       let nota = body()?.p_id ? db.calendar_notes.find((x) => x.id === body().p_id) : null;
       if (body()?.p_id && !nota) return fail('No se encuentra el evento', 'P0002');
       if (!nota) {
         nota = {
           id: `cn-${Math.random().toString(36).slice(2, 8)}`,
-          day: body().p_day, title: titulo, detail: body()?.p_detail ?? null,
+          day: body().p_day, end_day: finReal, title: titulo, detail: body()?.p_detail ?? null,
           project_id: body()?.p_project ?? null, created_by: actor().id, is_demo: false,
           created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
         };
         db.calendar_notes.unshift(nota);
       } else {
         Object.assign(nota, {
-          day: body().p_day, title: titulo, detail: body()?.p_detail ?? null,
+          day: body().p_day, end_day: finReal, title: titulo, detail: body()?.p_detail ?? null,
           project_id: body()?.p_project ?? null, updated_at: new Date().toISOString(),
         });
       }
@@ -3183,9 +3491,32 @@ export async function stubSupabase(context, {
           db.comment_mentions.push({
             comment_id: fila.id, user_id: id, created_at: new Date().toISOString(),
           });
-          avisar(id, 'comentario',
-            `${actorName()} te ha mencionado${donde ? ` en ${donde}` : ''}`,
-            texto.slice(0, 160), b2.p_order ?? null);
+          /*
+            PACK 5 · MEJORA 4 · EL AVISO LLEVA EL COMENTARIO.
+
+            Antes esto llamaba a «avisar», que solo sabe poner
+            «order_id». En un comentario de proyecto, presupuesto, aviso
+            u obra eso vale nulo, así que el aviso llegaba SIN DESTINO y
+            en pantalla no se podía ni pulsar. Ahora se escribe la fila
+            con todo lo que hace falta para volver, igual que
+            «notify_mention» en la base de datos.
+          */
+          if (id && id !== actor().id
+              && db.profiles?.find?.((x) => x.id === id)?.active !== false) {
+            db.notifications.unshift({
+              id: `noti-${Math.random().toString(36).slice(2, 8)}`,
+              user_id: id, kind: 'comentario',
+              title: `${actorName()} te ha mencionado${donde ? ` en ${donde}` : ''}`,
+              body: texto.slice(0, 160),
+              comment_id: fila.id,
+              order_id: b2.p_order ?? null,
+              report_id: b2.p_report ?? null,
+              ficha_id: b2.p_ficha ?? null,
+              project_id: b2.p_project ?? null,
+              work_id: b2.p_work ?? null,
+              read_at: null, is_demo: false, created_at: new Date().toISOString(),
+            });
+          }
         });
       }
       // UN COMENTARIO SIN MENCIONES avisa a los asignados, y eso aquí NO
@@ -3935,6 +4266,7 @@ export async function stubSupabase(context, {
      * lo que la pantalla quiera pintar.
      */
     if (path === '/rest/v1/v_calendar_spans') {
+      adoptarTodo();
       const user = getUser();
       const esAdmin = !user || user.role === 'admin';
       const rows = [];
@@ -3945,11 +4277,24 @@ export async function stubSupabase(context, {
 
       proyectosVisibles.forEach((p) => {
         const c = db.clients.find((x) => x.id === p.client_id);
-        [['fabricacion', p.fab_start, p.fab_end, p.fab_manual],
-         ['montaje', p.mont_start, p.mont_end, p.mont_manual]].forEach(([fase, desde, hasta, aMano]) => {
-          if (!desde) return;
+        /*
+          PACK 5 · MEJORA 1 · UNA FILA POR TRAMO, no una por fase, y con
+          EL IDENTIFICADOR DEL TRAMO en «id».
+          Antes salía «id: p.id» —el proyecto—, porque una fase tenía un
+          solo periodo. Con varios, la pantalla necesita poder arrastrar,
+          abrir y borrar uno sin tocar los otros, y para eso tiene que
+          poder distinguirlos.
+        */
+        db.project_spans
+          .filter((s) => s.project_id === p.id)
+          .sort((a2, b2) => a2.starts.localeCompare(b2.starts))
+          .forEach((s) => {
+          const fase = s.phase;
+          const desde = s.starts;
+          const hasta = s.ends;
+          const aMano = s.manual;
           rows.push({
-            kind: fase, id: p.id, code: p.code, title: p.name, detail: null,
+            kind: fase, id: s.id, code: p.code, title: p.name, detail: s.note ?? null,
             starts: desde, ends: hasta ?? desde,
             status: aMano ? 'Colocado a mano' : 'Planificado',
             project_id: p.id, project_code: p.code, client_name: c?.name ?? null,
@@ -4001,7 +4346,10 @@ export async function stubSupabase(context, {
         const p = db.projects.find((x) => x.id === n.project_id);
         rows.push({
           kind: 'otro', id: n.id, code: null, title: n.title, detail: n.detail,
-          starts: n.day, ends: n.day, status: 'Evento', project_id: n.project_id ?? null,
+          // PACK 5 · MEJORA 2 · UNA fila del primer día al último. Sin
+          // «end_day» coinciden, igual que antes.
+          starts: n.day, ends: n.end_day ?? n.day,
+          status: 'Evento', project_id: n.project_id ?? null,
           project_code: p?.code ?? null, client_name: null, assigned: [], movable: true,
         });
       });
@@ -4219,6 +4567,12 @@ export async function stubSupabase(context, {
         mont_start: x.mont_start ?? null, mont_end: x.mont_end ?? null,
         fab_workers: x.fab_workers ?? 2, mont_workers: x.mont_workers ?? 2,
         proximo: [x.fab_start, x.mont_start].filter(Boolean).sort()[0] ?? null,
+        // PACK 5 · cuántos periodos tiene cada fase: más de uno quiere
+        // decir que entre la primera fecha y la última hay un hueco.
+        fab_spans: db.project_spans.filter(
+          (s) => s.project_id === x.id && s.phase === 'fabricacion').length,
+        mont_spans: db.project_spans.filter(
+          (s) => s.project_id === x.id && s.phase === 'montaje').length,
       }));
       return json(applyOrder(applyFilters(rows, url), url));
     }
@@ -5115,6 +5469,9 @@ export async function stubSupabase(context, {
     // ---------------- Tablas ----------------
     const table = path.replace('/rest/v1/', '');
     if (!(table in db)) return json([]);
+
+    // PACK 5 · lo mismo antes de servir los tramos de un proyecto.
+    if (table === 'project_spans' && (method === 'GET' || method === 'HEAD')) adoptarTodo();
 
     if (method === 'GET' || method === 'HEAD') {
       let rows = applyFilters(visible(table, db[table]), url);

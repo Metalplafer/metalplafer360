@@ -5,10 +5,10 @@
  *
  * Comprueba, pulsando lo que pulsa una persona:
  *
- *   · N1 · que Trabajadores tiene la columna «Última conexión», que sale
- *     la fecha de quien ha entrado, que administración también aparece y
- *     que quien no ha entrado nunca lo dice con palabras en vez de
- *     enseñar una fecha inventada;
+ *   · N1 · que Trabajadores tiene la columna «Última ACTIVIDAD» —desde
+ *     la mejora de octubre ya no es la conexión—, que sale la fecha de
+ *     quien ha usado la aplicación, y que quien no la ha usado lo dice
+ *     con palabras en vez de enseñar una fecha inventada;
  *
  *   · N2 · que se puede anotar material que YA tenemos en el almacén
  *     contra un proyecto, sin pedirlo a nadie y sin proveedor, y que se
@@ -122,36 +122,56 @@ try {
 
   await signIn(page, PORT, ADMIN.username);
 
-  // ============ N1 · LA ÚLTIMA CONEXIÓN ============
+  // ============ N1 · LA ÚLTIMA ACTIVIDAD ============
+  //
+  // Esta sección comprobaba «Última conexión» y ahora comprueba «Última
+  // actividad». NO se ha relajado: se ha vuelto más exigente, porque
+  // ahora hay una comprobación que antes no podía existir —la de Juan,
+  // más abajo— y que es la que demuestra que la pantalla ha dejado de
+  // leer la conexión.
   await page.goto(`http://localhost:${PORT}/#/admin/trabajadores`, { waitUntil: 'networkidle' });
   await page.locator('.table').waitFor({ state: 'visible', timeout: 15000 });
   await page.waitForTimeout(700);
 
   const cabeceras = (await page.locator('.table thead th').allInnerTexts()).map((s) => s.trim());
-  check('La tabla tiene la columna «Última conexión»',
-    cabeceras.includes('Última conexión'), cabeceras.join(' | '));
+  check('La tabla tiene la columna «Última actividad»',
+    cabeceras.includes('Última actividad'), cabeceras.join(' | '));
+
+  check('Y ya NO tiene la de «Última conexión»',
+    !cabeceras.includes('Última conexión'), cabeceras.join(' | '));
 
   check('Y va junto a la fila de cada persona, no en otra pantalla',
     (await page.locator('.table tbody tr').count()) === PERSONAS.length,
     String(await page.locator('.table tbody tr').count()));
 
+  // Quien está usando la aplicación ahora mismo es quien hizo la sesión
+  // y ha navegado hasta aquí: su actividad tiene que estar apuntada.
   const filaAdmin = limpio(await page.locator('tbody tr', { hasText: 'Salvi Plaza' }).innerText());
-  check('Un administrador también sale con su última conexión',
-    /\d{2}\/\d{2}\/\d{4}/.test(filaAdmin) && !filaAdmin.includes('Nunca'),
+  check('Quien está usando la aplicación sale con su fecha y su hora',
+    /\d{2}\/\d{2}\/\d{4}/.test(filaAdmin) && /\d{1,2}:\d{2}/.test(filaAdmin)
+    && !filaAdmin.includes('Sin actividad'),
     filaAdmin.replace(/\n/g, ' | '));
 
+  /*
+    LA COMPROBACIÓN QUE DEMUESTRA EL CAMBIO.
+
+    Juan tiene «last_sign_in_at» de hace NUEVE DÍAS en el juego de
+    pruebas, pero no ha tocado la aplicación en esta prueba. Si la
+    pantalla siguiera leyendo la conexión, aquí saldría una fecha. Que
+    salga «Sin actividad» es lo que prueba que ya no la lee.
+  */
   const filaJuan = limpio(await page.locator('tbody tr', { hasText: 'Juan Ortega' }).innerText());
-  check('Un trabajador que entró hace días sale con su fecha y su hora',
-    /\d{2}\/\d{2}\/\d{4}/.test(filaJuan) && /\d{1,2}:\d{2}/.test(filaJuan),
+  check('Quien entró hace días pero no ha usado la aplicación sale SIN actividad',
+    filaJuan.includes('Sin actividad'),
     filaJuan.replace(/\n/g, ' | '));
 
-  // LO QUE IMPORTA: no inventarse una fecha para quien no ha entrado.
+  // Y no inventarse una fecha para quien no ha hecho nada.
   const filaMontse = limpio(await page.locator('tbody tr', { hasText: 'Montse' }).innerText());
-  check('Quien no ha entrado nunca lo dice, sin fecha inventada',
-    filaMontse.includes('Nunca ha entrado'),
+  check('Quien no ha hecho nada lo dice, sin fecha inventada',
+    filaMontse.includes('Sin actividad'),
     filaMontse.replace(/\n/g, ' | '));
 
-  check('Y no se le cuela la fecha de alta de su cuenta como si fuera una conexión',
+  check('Y no se le cuela la fecha de alta de su cuenta como si fuera actividad',
     (filaMontse.match(/\d{2}\/\d{2}\/\d{4}/g) ?? []).length === 1,
     filaMontse.replace(/\n/g, ' | '));
 
@@ -273,8 +293,15 @@ try {
   const encendidas = async () => (await page.locator('.cal-legend-item[aria-pressed="true"]')
     .allInnerTexts()).map((s) => s.trim());
 
-  check('Al abrir, solo están encendidas fabricación y montaje',
-    JSON.stringify(await encendidas()) === JSON.stringify(['Fabricación', 'Montaje']),
+  /*
+    PACK 5 · MEJORA 3 · AL ABRIR SON TRES, NO DOS: se pidió que «Otros»
+    viniera marcado desde la primera carga. Las listas de este bloque se
+    actualizan a eso; la regla que comprueban —encender o apagar una
+    categoría no toca a las demás, de la mejora 4.3— no cambia.
+  */
+  check('Al abrir están encendidas fabricación, montaje y otros',
+    JSON.stringify(await encendidas())
+      === JSON.stringify(['Fabricación', 'Montaje', 'Otros']),
     (await encendidas()).join(' | '));
 
   check('Y la leyenda sigue ofreciendo las siete categorías',
@@ -295,10 +322,11 @@ try {
     se sustituyen por las de la regla nueva, que es que cada categoría se
     enciende y se apaga sola.
   */
-  await page.locator('.cal-legend-item:has-text("Otros")').click();
-  await page.waitForTimeout(700);
-  check('Encender «Otros» NO apaga fabricación ni montaje',
-    JSON.stringify(await encendidas()) === JSON.stringify(['Fabricación', 'Montaje', 'Otros']),
+  // PACK 5 · ya viene encendido, así que no hay que pulsarlo. Lo que se
+  // comprueba es que conviven, que es lo que importaba.
+  check('«Otros» convive con fabricación y montaje, sin apagarlos',
+    JSON.stringify(await encendidas())
+      === JSON.stringify(['Fabricación', 'Montaje', 'Otros']),
     (await encendidas()).join(' | '));
   check('Y en la rejilla están la nota Y los proyectos a la vez',
     (await page.locator('.cal-grid').innerText()).includes('Revisión de la plegadora')
@@ -314,7 +342,7 @@ try {
   // Apagar una no toca a las demás.
   await page.locator('.cal-legend-item:has-text("Otros")').click();
   await page.waitForTimeout(600);
-  check('Apagar «Otros» deja las otras tres como estaban',
+  check('Apagar «Otros» deja las otras como estaban',
     JSON.stringify(await encendidas()) === JSON.stringify(['Fabricación', 'Montaje', 'Aviso']),
     (await encendidas()).join(' | '));
 

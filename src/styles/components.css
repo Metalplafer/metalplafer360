@@ -1143,3 +1143,53 @@ button.kanban-nueva-lista:hover { border-color: var(--line-strong); color: var(-
   line-height: 1.3;
   margin-top: 2px;
 }
+
+/* ---------------------------------------------------------------------
+   PACK 5 · MEJORA 1 · LOS PERIODOS DE UNA FASE.
+
+   Una línea por periodo, con su lápiz a la derecha y su observación
+   debajo. Sin viñeta: la fecha ya ordena la lista y un punto delante de
+   cada una solo añade ruido.
+   --------------------------------------------------------------------- */
+.plan-tramos { list-style: none; margin: 2px 0 0; padding: 0; }
+.plan-tramos > li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+}
+.plan-tramos > li + li { margin-top: 2px; }
+.plan-tramos .hint { grid-column: 1 / -1; margin: 0 0 4px; }
+.plan-tramos .icon-btn, .plan-tramos .btn-sm { padding: 2px 6px; }
+
+/* Lo que un proyecto ya tiene planificado, dentro de la ventana de
+   planificar: informativo, para no colocar un periodo encima de otro. */
+.pl-tramos {
+  border: 1px solid var(--line);
+  border-radius: var(--r2, 8px);
+  padding: 8px 10px;
+  background: var(--soft, transparent);
+}
+.pl-tramos ul { list-style: none; margin: 4px 0; padding: 0; }
+.pl-tramos li { font-variant-numeric: tabular-nums; }
+.pl-tramos .hint { margin: 0; }
+
+/* ---------------------------------------------------------------------
+   PACK 5 · MEJORA 4 · EL COMENTARIO AL QUE LLEVA UNA MENCIÓN.
+
+   Se destaca unos segundos para encontrarlo de un vistazo entre
+   cuarenta. Un borde y un fondo, no un parpadeo: lo que hace falta es
+   leerlo, no que llame la atención a gritos.
+
+   «prefers-reduced-motion» apaga la transición para quien lo pide; el
+   destacado se queda, porque es información, no decoración.
+   --------------------------------------------------------------------- */
+.comment.destacado {
+  border-color: var(--blue, #2f6feb);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--blue, #2f6feb) 28%, transparent);
+  transition: box-shadow .25s ease, border-color .25s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .comment.destacado { transition: none; }
+}

@@ -1537,3 +1537,172 @@ ha añadido una comprobación más de que las cuatro de siempre siguen
 primeras y con el mismo nombre. Lo que ha cambiado es cuál es la lista
 correcta, y queda escrito en el propio archivo —igual que se hizo cuando
 el archivo 62 la llevó de tres a cuatro—.
+
+---
+
+# PACK 5 · Varios periodos, eventos de varios días y menciones
+
+## 1. Una tabla, y por qué no cabía en las columnas
+
+Se pidió que un proyecto pudiera tener varios periodos de fabricación y
+varios de montaje, con días sin trabajo entre medias, y se pidió con
+estas palabras: «no quiero tener que ampliar artificialmente un único
+intervalo para incluir días en los que realmente no se trabaja».
+
+Cuatro columnas en `projects` solo pueden guardar un intervalo por fase.
+Dos periodos con un hueco no se pueden representar en un intervalo por
+mucho que se estire; estirarlo es exactamente lo que se pidió no hacer.
+Así que hay tabla nueva: `project_spans`, una fila por periodo.
+
+## 2. Dónde está la verdad, y qué se queda de espejo
+
+**La tabla es la fuente de verdad.** `fab_start`, `fab_end`,
+`mont_start`, `mont_end`, `fab_manual`, `mont_manual`, `fab_note` y
+`mont_note` se quedan, pero pasan a ser **el sobre de los tramos**
+—primer inicio, último final, ¿hay alguno a mano?, la nota del
+primero—, mantenido por un disparador.
+
+Se eligió el espejo y no retirar las columnas porque las leen hoy
+`worker_projects`, `work_summary`, los informes y el orden de los
+proyectos por lo que toca antes. Retirarlas obligaba a **borrar y
+recrear vistas** —`create or replace view` no deja quitar columnas— y a
+tocar media docena de pantallas que funcionan. Con el espejo, nada de
+eso se entera.
+
+**Lo que el espejo no puede contar es el hueco.** Un proyecto con
+fabricación del 7 al 9 y del 15 al 17 tiene `fab_start = 7` y
+`fab_end = 17`. Por eso el calendario y la ficha del proyecto leen los
+tramos, y a `worker_projects` se le añadieron dos columnas —`fab_spans`
+y `mont_spans`— para que la pantalla del trabajador pueda decir «2
+periodos» en vez de dar a entender once días seguidos.
+
+**Lo que salió gratis:** `find_free_slot` —el hueco que busca la
+planificación automática— ya leía `planned_spans` y no las columnas. Al
+pasar esa vista a los tramos, los huecos pasaron a estar de verdad
+libres para el automático sin tocar ni una línea de esa función.
+
+## 3. El espejo va en un sentido, pero las fechas huérfanas se adoptan
+
+Un espejo de un solo sentido deja dos agujeros reales:
+
+- **el restaurador.** Una copia de seguridad guarda `projects` con sus
+  fechas pero **no** guarda `project_spans` —la copia cubre un
+  subconjunto de tablas y tampoco incluye `work_reports` ni
+  `calendar_notes`—. Al restaurar llegarían las fechas sin tramos y el
+  calendario se quedaría vacío;
+- **el editor SQL.** El proyecto dice expresamente que los datos se
+  pueden tocar desde el editor de Supabase.
+
+Así que hay un segundo disparador, `zzy_projects_adopta_fechas`, con una
+regla de un solo sentido: si se escribe una fecha y esa fase no tiene
+tramos, se crea uno; si se pone en nulo, se quitan; y si la fase ya
+tiene tramos, **no se toca nada** y el espejo vuelve a su sitio.
+Converge en dos pasos porque el espejo no escribe cuando los valores ya
+son los que tienen que ser.
+
+**Lo que esto no puede devolver son los huecos**: al restaurar, un
+proyecto con dos periodos vuelve como uno del primer día al último.
+Para que una copia los conservara habría que añadir `project_spans` a
+la lista de tablas de la copia, y el sistema de copias no se toca sin
+autorización.
+
+## 4. `v_calendar_spans.id` pasa a ser el tramo; `v_calendar.id` no
+
+La pantalla lee `v_calendar_spans`. Ahí `id` **era el proyecto** y ahora
+**es el tramo**: con dos periodos, el proyecto en `id` los dejaba
+indistinguibles y no había manera de arrastrar, abrir o borrar uno solo.
+
+`v_calendar` —la vista por días, la de compatibilidad— **conserva el
+proyecto en `id`**, porque la consultan pruebas y consultas que
+preguntan por proyecto y no había ningún motivo para romperlas.
+
+De ese cambio salieron tres pruebas antiguas que preguntaban por `id` en
+`v_calendar_spans`. No se relajaron: preguntan por `project_id`, que es
+lo que querían saber, y se añadió una que fija el significado nuevo.
+
+## 5. Los solapes se impiden, y con un disparador
+
+Dos periodos de la misma fase y el mismo proyecto no pueden pisarse: un
+solape es casi siempre un despiste al escribir las fechas, y el error
+dice con qué tramo choca. Se hizo con un disparador y no con una
+restricción de exclusión porque esa necesitaría la extensión
+`btree_gist`, y no hace falta instalar nada en Supabase para esto.
+
+Fases **distintas** sí pueden solaparse: fabricar y montar a la vez es
+raro, no imposible, y ya se permitía.
+
+## 6. Las cinco funciones de siempre siguen siendo «un tramo por fase»
+
+`set_phase_dates`, `move_project_phase`, `plan_project`,
+`release_project_phase` y `set_phase_workers` se conservan con su
+significado: dejan la fase con un solo periodo. Era lo que hacían, lo
+llaman el arrastre antiguo y las pruebas de packs anteriores, y
+cambiarles el significado habría roto cosas que funcionan.
+
+Lo nuevo va aparte: `add_project_span` añade sin tocar nada,
+`update_project_span` y `delete_project_span` trabajan sobre uno, y
+`move_project_span` es lo que usa el arrastre del calendario desde este
+pack. `move_phase_dates` no se tocó: ya era un envoltorio de
+`set_phase_dates` y se arregló sola.
+
+En la ficha del proyecto, el editor antiguo de «un tramo por fase» deja
+de ofrecerse cuando la fase tiene varios periodos: usarlo ahí se
+llevaría el segundo por delante sin avisar.
+
+## 7. Los eventos «Otros»: una columna, no una tabla
+
+`calendar_notes` ya tenía título, observación, proyecto opcional y
+permisos desde el archivo 30. Lo único que faltaba era la fecha de
+final, así que es una columna: `end_day`, que admite nulos, y nulo
+quiere decir un solo día. Los eventos que ya existían no hay ni que
+migrarlos.
+
+`save_calendar_note` se soltó y se volvió a crear con el parámetro
+nuevo en vez de añadírselo: un parámetro con valor por omisión **crea
+una segunda función** con otra firma, y PostgREST se queda sin saber a
+cuál llamar. Es el mismo tropiezo que ya se documentó en el Pack 3 con
+`set_phase_dates`.
+
+Y los días no laborables **sí** cuentan en un evento «Otros»: un cierre
+de instalaciones del viernes al lunes incluye el fin de semana, que es
+justo el ejemplo que se puso.
+
+## 8. El filtro «Otros» no tenía ninguna preferencia que respetar
+
+El encargo pedía definir cómo actualizar el valor predeterminado «sin
+sobrescribir injustificadamente las selecciones que el usuario haya
+realizado voluntariamente». Se fue a mirar y **no hay nada que
+sobrescribir**: el filtro del calendario vive en un `useState` que
+arranca valiendo `CALENDAR_DEFECTO`. Ni `localStorage`, ni dirección, ni
+base de datos. Así que la mejora es una línea, y el calendario sigue
+saliendo igual al recargar porque es lo que hacía antes.
+
+## 9. La mención en un comentario no llevaba a ninguna parte
+
+El encargo pedía que la notificación llevara al comentario. Al mirarlo
+resultó ser peor: una mención en el comentario de un **proyecto**, de un
+**presupuesto**, de un **aviso** o de una **obra** llegaba **sin destino
+ninguno**. `post_comment` llamaba a `notify_user(..., p_order)` con
+`p_order` en nulo, así que el aviso no apuntaba a nada y en pantalla no
+se podía ni pulsar. Solo los comentarios de un parte llevaban destino.
+
+Se añadieron dos columnas a `notifications`: `comment_id` y `work_id`
+—las obras admiten comentarios y menciones, así que necesitaban destino
+como las demás—. Y una función propia, `notify_mention`, en vez de
+añadir parámetros a `notify_user`, que la llaman veinte sitios y habría
+quedado duplicada.
+
+`comment_id` es `on delete set null` y no `cascade` a propósito: con
+`cascade`, perder el comentario se llevaría el aviso de la campana. Con
+`set null`, el aviso sobrevive, sigue abriendo su elemento y la pantalla
+puede decir que el comentario ya no está, que es lo que se pidió.
+
+La dirección lleva `?comentario=…` y no un `#ancla`: la aplicación
+encamina por `hash`, así que un segundo `#` no llegaría a ninguna parte.
+El destacado dura unos segundos y se suelta; un resaltado permanente
+acabaría pareciendo parte del comentario.
+
+Una cosa que conviene saber: **a una obra solo se puede mencionar a
+administración**, porque una obra no tiene trabajadores asignados y
+`comment_mention_candidates` solo ofrece a quien puede ver el
+comentario. No es de este pack; es cómo está construido el permiso.

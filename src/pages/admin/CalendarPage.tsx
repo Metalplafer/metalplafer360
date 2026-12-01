@@ -87,7 +87,12 @@ export default function CalendarPage({ worker }: { worker?: boolean }) {
   const [reloadKey, setReloadKey] = useState(0);
   // BLOQUE 3: eventos sueltos («Otros») y días no laborables.
   const [editandoNota, setEditandoNota] = useState<CalendarSpan | 'nuevo' | null>(null);
-  const [nota, setNota] = useState({ day: today, title: '', detail: '' });
+  /**
+   * PACK 5 · MEJORA 2 · «endDay» es el último día del evento. Vacío o
+   * igual al primero quiere decir que dura un día, que es como estaban
+   * todos los eventos de antes.
+   */
+  const [nota, setNota] = useState({ day: today, endDay: '', title: '', detail: '' });
 
   const { from, to } = rangeFor(view, anchor);
   const people = useAsync(() => (worker ? Promise.resolve([]) : listPeople('worker')), [worker]);
@@ -171,7 +176,11 @@ export default function CalendarPage({ worker }: { worker?: boolean }) {
   function openEvent(e: CalendarSpan) {
     if (worker) {
       // BLOQUE 3: fabricación y montaje son ya el PROYECTO, no la orden.
-      if (e.kind === 'fabricacion' || e.kind === 'montaje') navigate(`/t/proyectos/${e.id}`);
+      // PACK 5 · «e.id» es el TRAMO; el proyecto va en «e.project_id».
+      // Sin esto, el trabajador acabaría en «/t/proyectos/span-…».
+      if (e.kind === 'fabricacion' || e.kind === 'montaje') {
+        navigate(`/t/proyectos/${e.project_id ?? e.id}`);
+      }
       return;
     }
     /*
@@ -187,22 +196,30 @@ export default function CalendarPage({ worker }: { worker?: boolean }) {
       siempre.
     */
     if (e.kind === 'fabricacion' || e.kind === 'montaje') {
-      if (e.movable) {
+      if (e.movable && e.project_id) {
+        // PACK 5 · «e.id» es EL TRAMO desde este pack, y el proyecto va
+        // aparte en «e.project_id». Es lo que permite editar o quitar
+        // este periodo sin tocar los otros que tenga el proyecto.
         setPlanificando({
           dia: e.starts,
           inicial: {
-            projectId: e.id, fase: e.kind,
+            spanId: e.id, projectId: e.project_id, fase: e.kind,
             start: e.starts, end: e.ends ?? e.starts,
             note: e.detail ?? null,
           },
         });
-      } else navigate(`/admin/proyectos/${e.id}`);
+      } else navigate(`/admin/proyectos/${e.project_id ?? e.id}`);
     }
     // BLOQUE 4: la obra es un elemento más del calendario; abre su pantalla.
     else if (e.kind === 'obra') navigate(`/admin/obras/${e.id}`);
     else if (e.kind === 'material') navigate('/admin/material');
     else if (e.kind === 'otro') {
-      setNota({ day: e.starts, title: e.title, detail: e.detail ?? '' });
+      setNota({
+        day: e.starts,
+        endDay: e.ends && e.ends !== e.starts ? e.ends : '',
+        title: e.title,
+        detail: e.detail ?? '',
+      });
       setEditandoNota(e);
     }
     else navigate(`/admin/fichas/${e.id}`);
@@ -259,6 +276,7 @@ export default function CalendarPage({ worker }: { worker?: boolean }) {
       await saveCalendarNote({
         id: editandoNota === 'nuevo' ? null : editandoNota?.id,
         day: nota.day,
+        endDay: nota.endDay || null,
         title: nota.title,
         detail: nota.detail || null,
       });
@@ -554,7 +572,7 @@ export default function CalendarPage({ worker }: { worker?: boolean }) {
         sub="La planificación de fabricación y montaje, el material, las visitas y los avisos."
         actions={!worker && (
           <button className="btn btn-sm" onClick={() => {
-            setNota({ day: anchor, title: '', detail: '' });
+            setNota({ day: anchor, endDay: '', title: '', detail: '' });
             setEditandoNota('nuevo');
           }}>
             <Plus />Nuevo evento
@@ -572,10 +590,33 @@ export default function CalendarPage({ worker }: { worker?: boolean }) {
           title={editandoNota === 'nuevo' ? 'Nuevo evento' : 'Evento del calendario'}
           onClose={() => setEditandoNota(null)}
         >
-          <div className="field">
-            <label className="label" htmlFor="cal-dia">Día</label>
-            <input id="cal-dia" className="input" type="date" value={nota.day}
-                   onChange={(e) => setNota((n) => ({ ...n, day: e.target.value }))} />
+          {/*
+            PACK 5 · MEJORA 2 · dos fechas en vez de una. La de inicio
+            viene puesta con el día que se pulsó en el calendario; la de
+            final se deja en blanco para lo que dura un solo día, que es
+            la mayoría.
+          */}
+          <div className="form-grid">
+            <div className="field">
+              <label className="label" htmlFor="cal-dia">Desde</label>
+              <input id="cal-dia" className="input" type="date" value={nota.day}
+                     onChange={(e) => setNota((n) => ({
+                       ...n,
+                       day: e.target.value,
+                       // El final nunca puede quedar antes del inicio.
+                       endDay: n.endDay && n.endDay < e.target.value ? e.target.value : n.endDay,
+                     }))} />
+            </div>
+            <div className="field">
+              <label className="label" htmlFor="cal-hasta">Hasta (opcional)</label>
+              <input id="cal-hasta" className="input" type="date" value={nota.endDay}
+                     min={nota.day}
+                     onChange={(e) => setNota((n) => ({ ...n, endDay: e.target.value }))} />
+              <span className="hint">
+                En blanco, el evento dura un día. Con fecha, ocupa todos los días
+                hasta ella, fines de semana incluidos.
+              </span>
+            </div>
           </div>
           <div className="field">
             <label className="label" htmlFor="cal-titulo">¿De qué se trata?</label>

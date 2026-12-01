@@ -616,8 +616,17 @@ try {
   const encendidas = async () => (await page.locator('.cal-legend-item[aria-pressed="true"]')
     .allInnerTexts()).map((t) => t.trim());
 
-  check('Al abrir, fabricación y montaje están seleccionados',
-    JSON.stringify(await encendidas()) === JSON.stringify(['Fabricación', 'Montaje']),
+  /*
+    PACK 5 · MEJORA 3 · AL ABRIR YA SON TRES, NO DOS.
+
+    Se pidió que «Otros» viniera marcado desde la primera carga. Las
+    listas de abajo se actualizan a esa verdad; lo que comprueban —que
+    encender una categoría NO apaga las demás, que es la regla de la
+    mejora 4.3— sigue siendo exactamente lo mismo.
+  */
+  check('Al abrir, fabricación, montaje y otros están seleccionados',
+    JSON.stringify(await encendidas())
+      === JSON.stringify(['Fabricación', 'Montaje', 'Otros']),
     (await encendidas()).join(' | '));
 
   // LO QUE SE PIDIÓ CON ESTAS PALABRAS: activar materiales sin
@@ -625,7 +634,8 @@ try {
   await page.locator('.cal-legend-item:has-text("Material")').click();
   await page.waitForTimeout(700);
   check('Activar «Material» NO desactiva fabricación ni montaje',
-    JSON.stringify(await encendidas()) === JSON.stringify(['Fabricación', 'Montaje', 'Material']),
+    JSON.stringify(await encendidas())
+      === JSON.stringify(['Fabricación', 'Montaje', 'Material', 'Otros']),
     (await encendidas()).join(' | '));
 
   const rejilla = async () => page.locator('.cal-grid').innerText();
@@ -634,7 +644,9 @@ try {
     && (await rejilla()).includes('Chapa perforada'),
     (await rejilla()).replace(/\n/g, ' | ').slice(0, 220));
 
-  await page.locator('.cal-legend-item:has-text("Otros")').click();
+  // PACK 5 · «Otros» ya está encendido, así que aquí solo se añade la
+  // visita. Pulsarlo lo apagaría, y lo que se quiere comprobar es que se
+  // pueden tener varias a la vez.
   await page.locator('.cal-legend-item:has-text("Visita")').click();
   await page.waitForTimeout(700);
   check('Se pueden activar varias más, simultáneamente',
@@ -683,8 +695,12 @@ try {
 
   await page.locator('.cal-vacio button').click();
   await page.waitForTimeout(700);
-  check('Y el botón devuelve fabricación y montaje',
-    JSON.stringify(await encendidas()) === JSON.stringify(['Fabricación', 'Montaje']),
+  // PACK 5 · el botón devuelve LO DE SIEMPRE, y lo de siempre son tres
+  // desde este pack. Lo que se comprueba es que vuelve al punto de
+  // partida, no cuántas categorías eran.
+  check('Y el botón devuelve lo que se ve al abrir',
+    JSON.stringify(await encendidas())
+      === JSON.stringify(['Fabricación', 'Montaje', 'Otros']),
     (await encendidas()).join(' | '));
 
   // Los filtros se conservan al cambiar de fecha y de vista.
@@ -693,12 +709,14 @@ try {
   await page.locator('.cal-toolbar button[aria-label="Siguiente"]').click();
   await page.waitForTimeout(700);
   check('Los filtros se mantienen al cambiar de mes',
-    JSON.stringify(await encendidas()) === JSON.stringify(['Fabricación', 'Montaje', 'Material']),
+    JSON.stringify(await encendidas())
+      === JSON.stringify(['Fabricación', 'Montaje', 'Material', 'Otros']),
     (await encendidas()).join(' | '));
   await page.locator('.chip:has-text("Semana")').click();
   await page.waitForTimeout(700);
   check('Y al cambiar de vista',
-    JSON.stringify(await encendidas()) === JSON.stringify(['Fabricación', 'Montaje', 'Material']),
+    JSON.stringify(await encendidas())
+      === JSON.stringify(['Fabricación', 'Montaje', 'Material', 'Otros']),
     (await encendidas()).join(' | '));
 
   // ============ MEJORA 4.2 · ELEGIR LOS COLORES ============
